@@ -9,10 +9,10 @@ os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///./.logs/phishguard_test.db"
 os.environ["REDIS_URL"] = "redis://127.0.0.1:6399/0"
 os.environ["MODEL_ARTIFACTS_DIR"] = "ml/artifacts/prod"
 
-import pytest  # noqa: E402
-from httpx import ASGITransport, AsyncClient  # noqa: E402
-from services.api.app.database import init_db  # noqa: E402
-from services.api.app.main import app  # noqa: E402
+import pytest
+from httpx import ASGITransport, AsyncClient
+from services.api.app.database import init_db
+from services.api.app.main import app
 
 
 @pytest.mark.asyncio
