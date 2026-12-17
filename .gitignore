@@ -2,6 +2,7 @@
 ml/data/
 ml/artifacts/
 mlruns/
+catboost_info/
 .logs/
 *.csv
 *.parquet

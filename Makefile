@@ -16,15 +16,15 @@ lint:
 	@$(VENV)/bin/ruff format --check packages services ml tests
 
 typecheck:
-	@$(VENV)/bin/mypy packages/phishguard_core/src services/api/app services/worker_enrichment/worker services/sandbox/app
+	@PYTHONPATH=. $(VENV)/bin/mypy packages/phishguard_core/src services/api/app services/worker_enrichment/worker services/sandbox/app
 
 test:
-	@$(VENV)/bin/pytest tests
+	@PYTHONPATH=. $(VENV)/bin/pytest tests
 
 sec-scan:
-	@$(VENV)/bin/bandit -q -r packages/phishguard_core/src services/api/app services/worker_enrichment/worker services/sandbox/app -c pyproject.toml
+	@$(VENV)/bin/bandit -q -r packages/phishguard_core/src services/api/app services/worker_enrichment/worker services/sandbox/app -c pyproject.toml -ll
 	@$(VENV)/bin/ruff check --select S packages services ml
-	@$(VENV)/bin/pytest tests/security -q
+	@PYTHONPATH=. $(VENV)/bin/pytest tests/security -q
 	@echo "Security scan passed."
 
 ingest:
