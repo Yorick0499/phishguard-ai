@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "phishguard-core"
+version = "0.1.0"
+description = "Shared URL canonicalization, Layer A feature extraction, SSRF guard, and schemas for PhishGuard AI"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.7,<3.0",
+    "tldextract>=5.1,<6.0",
+    "idna>=3.7,<4.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

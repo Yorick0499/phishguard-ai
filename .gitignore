@@ -1,0 +1,57 @@
+# Local data, artifacts & logs
+ml/data/
+ml/artifacts/
+mlruns/
+.logs/
+*.csv
+*.parquet
+*.pkl
+*.pickle
+*.joblib
+*.onnx
+*.onnx.data
+*.pt
+*.pth
+*.safetensors
+*.cbm
+*.ubj
+*.txt.model
+
+# Local prompt / private references
+MASTER_PROMPT.md
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Node / Next.js
+web/node_modules/
+web/.next/
+web/out/
+npm-debug.log*
+.pnpm-store/
+
+# Secrets & environment
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+secrets/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

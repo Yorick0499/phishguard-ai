@@ -1,0 +1,17 @@
+numpy>=1.26,<3.0
+polars>=1.0
+pyarrow>=17.0
+scipy>=1.13
+scikit-learn>=1.5
+lightgbm>=4.5
+xgboost>=2.1
+catboost>=1.2.7
+shap>=0.46
+onnx>=1.16
+onnxruntime>=1.19
+onnxscript>=0.1
+transformers>=4.44
+accelerate>=0.34
+safetensors>=0.4
+httpx>=0.27
+tqdm>=4.66
