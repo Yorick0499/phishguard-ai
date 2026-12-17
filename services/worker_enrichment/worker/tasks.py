@@ -1,0 +1,82 @@
+"""ARQ async enrichment worker for background DNS/RDAP/TLS/Sandbox jobs and Redis caching."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import ClassVar
+from urllib.parse import urlparse
+
+from arq.connections import RedisSettings
+from services.api.app.config import get_settings
+from services.api.app.enrichment import (
+    call_sandbox,
+    enrich_dns,
+    enrich_rdap,
+    enrich_tls,
+    get_cached_or_compute,
+    validate_for_live_enrichment,
+)
+
+from phishguard_core import canonicalize_url
+
+logger = logging.getLogger(__name__)
+
+
+async def enrich_url_job(
+    _ctx: dict[str, object], raw_url: str, run_sandbox: bool = True
+) -> dict[str, object]:
+    """Run SSRF-guarded Layer C enrichment asynchronously and populate Redis cache."""
+    settings = get_settings()
+    c = canonicalize_url(raw_url)
+    target, ssrf_err = await validate_for_live_enrichment(c.canonical_url)
+    if target is None:
+        return {"defanged_url": c.defanged_url, "ssrf_blocked": ssrf_err}
+
+    dom = c.registered_domain
+    dns_d, rdap_d, tls_d = await asyncio.gather(
+        get_cached_or_compute(
+            settings.redis_url, f"pg:dns:{target.hostname}", 600, lambda: enrich_dns(target, dom)
+        ),
+        get_cached_or_compute(settings.redis_url, f"pg:rdap:{dom}", 3600, lambda: enrich_rdap(dom)),
+        get_cached_or_compute(
+            settings.redis_url,
+            f"pg:tls:{target.hostname}:{target.port}",
+            900,
+            lambda: enrich_tls(target),
+        ),
+    )
+    sb_d = None
+    if run_sandbox:
+        sb = await call_sandbox(
+            c.canonical_url,
+            settings.sandbox_url,
+            settings.sandbox_internal_token,
+            settings.sandbox_timeout_seconds,
+        )
+        sb_d = sb.model_dump()
+
+    return {
+        "defanged_url": c.defanged_url,
+        "dns": dns_d,
+        "rdap": rdap_d,
+        "tls": tls_d,
+        "sandbox": sb_d,
+    }
+
+
+def _parse_redis_settings() -> RedisSettings:
+    parsed = urlparse(get_settings().redis_url)
+    return RedisSettings(
+        host=parsed.hostname or "redis",
+        port=parsed.port or 6379,
+        password=parsed.password,
+        database=int((parsed.path or "/0").lstrip("/") or 0),
+    )
+
+
+class WorkerSettings:
+    functions: ClassVar[list[object]] = [enrich_url_job]
+    redis_settings = _parse_redis_settings()
+    max_jobs = 16
+    job_timeout = 15
