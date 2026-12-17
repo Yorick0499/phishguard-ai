@@ -40,10 +40,11 @@ eval:
 	@$(PY) ml/pipelines/evaluate.py
 
 up:
-	@docker compose -f infra/docker-compose.yml up -d --build
+	@for svc in worker api sandbox web; do docker compose --env-file .env -f infra/docker-compose.yml build $$svc; done
+	@docker compose --env-file .env -f infra/docker-compose.yml up -d
 
 down:
-	@docker compose -f infra/docker-compose.yml down
+	@docker compose --env-file .env -f infra/docker-compose.yml down
 
 clean:
 	@rm -rf .pytest_cache .mypy_cache .ruff_cache .logs/*

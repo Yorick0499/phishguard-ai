@@ -8,7 +8,9 @@
 .ruff_cache
 __pycache__
 *.pyc
-ml/data
+ml/data/raw
+ml/data/processed
+ml/artifacts/electra_benchmark
 ml/pipelines
 ml/models
 mlruns

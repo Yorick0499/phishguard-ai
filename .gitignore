@@ -3,6 +3,7 @@ ml/data/
 ml/artifacts/
 mlruns/
 catboost_info/
+.wheelhouse/
 .logs/
 *.csv
 *.parquet

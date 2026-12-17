@@ -103,10 +103,6 @@ services:
       FEEDS_DIR: /app/feeds
       REPORTS_DIR: /app/reports
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://localhost:3000}
-    volumes:
-      - ../ml/artifacts/prod:/app/artifacts:ro
-      - ../ml/data/feeds:/app/feeds:ro
-      - ../ml/reports:/app/reports:ro
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,nodev,size=128m
@@ -166,15 +162,15 @@ services:
       - frontend_net
 
   nginx:
-    image: nginx:1.27-alpine
+    build:
+      context: ..
+      dockerfile: infra/nginx/Dockerfile
     restart: unless-stopped
     depends_on:
       - api
       - web
     ports:
       - "8080:8080"
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
     user: "101:101"
     read_only: true
     tmpfs:

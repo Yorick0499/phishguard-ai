@@ -1,14 +1,19 @@
+# syntax=docker/dockerfile:1.7
 # Multi-stage hardened Dockerfile for ARQ Enrichment Worker
 FROM python:3.12-slim AS builder
 
 WORKDIR /build
 COPY packages/phishguard_core /build/packages/phishguard_core
-COPY services/api/requirements.txt /build/requirements.txt
 
-RUN python -m venv /opt/venv \
-    && /opt/venv/bin/pip install --no-cache-dir -q --upgrade pip \
-    && /opt/venv/bin/pip install --no-cache-dir -q /build/packages/phishguard_core \
-    && /opt/venv/bin/pip install --no-cache-dir -q arq redis httpx dnspython pydantic-settings sqlalchemy asyncpg aiosqlite
+ENV PIP_DEFAULT_TIMEOUT=120 \
+    PIP_RETRIES=10 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m venv /opt/venv \
+    && /opt/venv/bin/pip install -q --upgrade pip \
+    && /opt/venv/bin/pip install -q /build/packages/phishguard_core \
+    && /opt/venv/bin/pip install -q arq redis httpx dnspython pydantic-settings sqlalchemy asyncpg aiosqlite
 
 FROM python:3.12-slim AS runtime
 
@@ -21,6 +26,7 @@ COPY services /app/services
 
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONPATH="/app" \
+    HOME="/tmp" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 

@@ -2,7 +2,10 @@
 FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json* ./
-RUN npm ci --silent || npm install --silent
+RUN npm config set fetch-retries 5 \
+    && npm config set fetch-retry-mintimeout 20000 \
+    && npm config set fetch-timeout 120000 \
+    && (npm ci --silent || npm install --silent)
 
 FROM node:24-alpine AS builder
 WORKDIR /app

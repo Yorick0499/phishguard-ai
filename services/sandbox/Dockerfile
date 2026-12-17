@@ -1,22 +1,39 @@
-# Hardened isolated Playwright Chromium Sandbox container (non-root, minimal perms)
-FROM mcr.microsoft.com/playwright/python:v1.49.0-noble AS runtime
+# syntax=docker/dockerfile:1.7
+# Minimal hardened isolated Playwright Chromium Sandbox (headless-shell, Debian Bookworm slim)
+FROM python:3.12-slim-bookworm AS runtime
 
-RUN groupadd -g 10002 sandbox \
+ENV PIP_DEFAULT_TIMEOUT=120 \
+    PIP_RETRIES=10 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    PYTHONPATH="/app" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HOME="/tmp"
+
+RUN printf 'Acquire::Retries "8";\nAcquire::http::Timeout "60";\nAcquire::ForceIPv4 "true";\n' > /etc/apt/apt.conf.d/80-retries \
+    && apt-get update && apt-get install -y --no-install-recommends libatomic1 ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -g 10002 sandbox \
     && useradd -u 10002 -g 10002 -m -s /usr/sbin/nologin sandbox
 
 WORKDIR /app
 COPY packages/phishguard_core /app/packages/phishguard_core
-COPY services/sandbox/requirements.txt /app/requirements.txt
+COPY services/sandbox/requirements.txt .wheelhouse* /tmp/wheels/
+
+RUN --mount=type=cache,target=/root/.cache/pip \
+    (pip install --root-user-action=ignore -q --no-index --find-links=/tmp/wheels /app/packages/phishguard_core -r /tmp/wheels/requirements.txt \
+     || pip install --root-user-action=ignore -q --find-links=/tmp/wheels /app/packages/phishguard_core -r /tmp/wheels/requirements.txt) \
+    && rm -rf /tmp/wheels
+
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    playwright install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/* \
+    && chown -R 10002:10002 /ms-playwright
+
+COPY services/__init__.py /app/services/__init__.py
 COPY services/sandbox /app/services/sandbox
-
-RUN pip install --no-cache-dir -q /app/packages/phishguard_core \
-    && pip install --no-cache-dir -q -r /app/requirements.txt \
-    && chown -R 10002:10002 /app /ms-playwright
-
-ENV PYTHONPATH="/app" \
-    PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    HOME="/tmp"
+RUN chown -R 10002:10002 /app
 
 USER 10002:10002
 EXPOSE 8090
