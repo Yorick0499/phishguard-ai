@@ -1,0 +1,205 @@
+# Hardened Multi-Network Docker Compose Stack for PhishGuard AI
+# Defense-in-Depth:
+# - backend_net (internal: true): postgres & redis have ZERO internet access
+# - sandbox_bridge_net (internal: true): api/worker <-> sandbox ONLY (sandbox has ZERO access to postgres/redis)
+# - sandbox_egress_net: ONLY sandbox egresses to untrusted target URLs
+# - Every service: non-root, read_only, cap_drop: ALL, no-new-privileges, resource/PID caps
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-phishguard}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_db_password}
+      POSTGRES_DB: ${POSTGRES_DB:-phishguard}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=64m
+      - /var/run/postgresql:noexec,nosuid,nodev,size=16m
+    cap_drop: ["ALL"]
+    cap_add: ["CHOWN", "SETGID", "SETUID", "DAC_OVERRIDE"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    networks:
+      - backend_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-phishguard} -d ${POSTGRES_DB:-phishguard}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-change_me_strong_redis_password}", "--save", "", "--appendonly", "no"]
+    user: "999:999"
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=32m
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 0.5
+    networks:
+      - backend_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-change_me_strong_redis_password}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  sandbox:
+    build:
+      context: ..
+      dockerfile: services/sandbox/Dockerfile
+    restart: unless-stopped
+    environment:
+      SANDBOX_INTERNAL_TOKEN: ${SANDBOX_INTERNAL_TOKEN:-dev-only-sandbox-token}
+      SANDBOX_TIMEOUT_SECONDS: ${SANDBOX_TIMEOUT_SECONDS:-5}
+    read_only: true
+    tmpfs:
+      - /tmp:nosuid,nodev,size=256m
+      - /dev/shm:nosuid,nodev,size=256m
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 1024m
+    cpus: 1.5
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 2048
+    # CRITICAL ISOLATION: sandbox is NOT on backend_net (zero access to Postgres or Redis!)
+    networks:
+      - sandbox_bridge_net
+      - sandbox_egress_net
+
+  api:
+    build:
+      context: ..
+      dockerfile: services/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-phishguard}:${POSTGRES_PASSWORD:-change_me_strong_db_password}@postgres:5432/${POSTGRES_DB:-phishguard}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-change_me_strong_redis_password}@redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change_me_generate_64_hex_chars_00000000000000000000000000}
+      API_KEY_PEPPER: ${API_KEY_PEPPER:-change_me_generate_64_hex_chars}
+      SANDBOX_URL: http://sandbox:8090
+      SANDBOX_INTERNAL_TOKEN: ${SANDBOX_INTERNAL_TOKEN:-dev-only-sandbox-token}
+      SANDBOX_TIMEOUT_SECONDS: ${SANDBOX_TIMEOUT_SECONDS:-6}
+      MODEL_ARTIFACTS_DIR: /app/artifacts
+      FEEDS_DIR: /app/feeds
+      REPORTS_DIR: /app/reports
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://localhost:3000}
+    volumes:
+      - ../ml/artifacts/prod:/app/artifacts:ro
+      - ../ml/data/feeds:/app/feeds:ro
+      - ../ml/reports:/app/reports:ro
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=128m
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 1536m
+    cpus: 2.0
+    networks:
+      - frontend_net
+      - backend_net
+      - sandbox_bridge_net
+      - enrichment_egress_net
+
+  worker:
+    build:
+      context: ..
+      dockerfile: services/worker_enrichment/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD:-change_me_strong_redis_password}@redis:6379/0
+      SANDBOX_URL: http://sandbox:8090
+      SANDBOX_INTERNAL_TOKEN: ${SANDBOX_INTERNAL_TOKEN:-dev-only-sandbox-token}
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=64m
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    networks:
+      - backend_net
+      - sandbox_bridge_net
+      - enrichment_egress_net
+
+  web:
+    build:
+      context: ../web
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: ""
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=64m
+      - /app/.next/cache:noexec,nosuid,nodev,size=64m
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    networks:
+      - frontend_net
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - api
+      - web
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    user: "101:101"
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=32m
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 128m
+    cpus: 0.5
+    networks:
+      - frontend_net
+
+volumes:
+  pg_data:
+
+networks:
+  frontend_net:
+    driver: bridge
+  backend_net:
+    driver: bridge
+    internal: true
+  sandbox_bridge_net:
+    driver: bridge
+    internal: true
+  enrichment_egress_net:
+    driver: bridge
+  sandbox_egress_net:
+    driver: bridge
