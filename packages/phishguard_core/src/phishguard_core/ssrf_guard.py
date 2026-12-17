@@ -239,7 +239,7 @@ def validate_url_sync(url: str) -> ValidatedTarget:
     )
 
 
-async def validate_url_async(url: str, timeout: float = 2.0) -> ValidatedTarget:
+async def validate_url_async(url: str, timeout: float = 4.0) -> ValidatedTarget:
     """Asynchronously validate URL syntax, resolve DNS, and pin a verified public IP."""
     scheme, hostname, port = validate_url_syntax(url)
     decoded_ip = _decode_obfuscated_ip(hostname)
@@ -255,17 +255,36 @@ async def validate_url_async(url: str, timeout: float = 2.0) -> ValidatedTarget:
         )
 
     loop = asyncio.get_running_loop()
+    last_err: Exception | None = None
+    ips: list[str] = []
+
+    # Resolve IPv4 (AF_INET) first to avoid glibc AF_UNSPEC AAAA stalls in IPv4-only Docker bridges
     try:
-        infos = await asyncio.wait_for(
-            loop.getaddrinfo(hostname, port, type=socket.SOCK_STREAM),
+        infos_v4 = await asyncio.wait_for(
+            loop.getaddrinfo(hostname, port, family=socket.AF_INET, type=socket.SOCK_STREAM),
             timeout=timeout,
         )
+        ips.extend(str(info[4][0]) for info in infos_v4 if info[4])
     except (TimeoutError, socket.gaierror, OSError) as exc:
-        raise SSRFBlockedError(
-            f"Async DNS resolution failed for {hostname}: {exc}", "dns_error"
-        ) from exc
+        last_err = exc
 
-    ips = [str(info[4][0]) for info in infos if info[4]]
+    # Also check IPv6 (AF_INET6) quickly to catch IPv6-only hosts or dual-homed private IPv6
+    try:
+        infos_v6 = await asyncio.wait_for(
+            loop.getaddrinfo(hostname, port, family=socket.AF_INET6, type=socket.SOCK_STREAM),
+            timeout=0.15 if ips else timeout,
+        )
+        ips.extend(str(info[4][0]) for info in infos_v6 if info[4])
+    except (TimeoutError, socket.gaierror, OSError) as exc:
+        if not ips:
+            last_err = exc
+
+    if not ips:
+        err_msg = (str(last_err) or type(last_err).__name__) if last_err else "unknown"
+        raise SSRFBlockedError(
+            f"Async DNS resolution failed for {hostname}: {err_msg}", "dns_error"
+        ) from last_err
+
     validated = validate_resolved_ips(hostname, ips)
     return ValidatedTarget(
         url=url,

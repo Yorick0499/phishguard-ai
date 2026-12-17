@@ -323,11 +323,20 @@ export function LiveScanner() {
         </div>
       )}
 
-      {/* SSRF Protection Notice */}
+      {/* SSRF Protection / DNS Unreachable Notice */}
       {ssrfBlocked && (
         <div className="rounded-xl border border-amber-500/60 bg-amber-950/40 p-4 text-sm text-amber-200">
-          <strong>SSRF / DNS Rebinding Guard Triggered:</strong> Live network enrichment &amp; sandbox were blocked
-          because the target resolved to a forbidden or non-public destination ({ssrfBlocked}).
+          {ssrfBlocked.startsWith("dns_error:") ? (
+            <>
+              <strong>Live Target Unreachable (DNS):</strong> Could not resolve hostname for live enrichment &amp;
+              sandbox ({ssrfBlocked}). Tier 1 ML analysis completed safely offline.
+            </>
+          ) : (
+            <>
+              <strong>SSRF / DNS Rebinding Guard Triggered:</strong> Live network enrichment &amp; sandbox were blocked
+              because the target resolved to a forbidden or non-public destination ({ssrfBlocked}).
+            </>
+          )}
         </div>
       )}
 

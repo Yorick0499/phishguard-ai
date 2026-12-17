@@ -256,11 +256,12 @@ async def call_sandbox(
     canonical_url: str,
     sandbox_url: str,
     token: str,
-    timeout: float = 6.0,
+    timeout: float = 9.0,
 ) -> SandboxSummary:
     """Invoke the isolated Playwright sandbox microservice over the internal bridge."""
+    http_timeout = max(timeout, 9.0)
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=http_timeout) as client:
             resp = await client.post(
                 f"{sandbox_url.rstrip('/')}/analyze",
                 json={"url": canonical_url},
@@ -303,7 +304,7 @@ async def validate_for_live_enrichment(
 ) -> tuple[ValidatedTarget | None, str | None]:
     """Run mandatory SSRF & DNS Rebinding guard before ANY live network enrichment."""
     try:
-        target = await validate_url_async(canonical_url, timeout=1.5)
+        target = await validate_url_async(canonical_url, timeout=4.0)
         return target, None
     except SSRFBlockedError as exc:
         return None, f"{exc.reason}: {exc}"

@@ -102,7 +102,7 @@ async def analyze_url(
 
     # 1. Mandatory SSRF & DNS Rebinding validation BEFORE opening browser context
     try:
-        await validate_url_async(payload.url, timeout=1.5)
+        await validate_url_async(payload.url, timeout=4.0)
     except SSRFBlockedError as exc:
         return SandboxSummary(executed=False, error=f"ssrf_blocked:{exc.reason}")
 
@@ -122,6 +122,9 @@ async def analyze_url(
             )
             page = await context.new_page()
             redirect_chain: list[str] = []
+            # Short-lived per-scan cache avoids redundant DNS lookups for static subresources
+            # while still re-validating every navigation/redirect hop cleanly
+            validated_hosts: dict[str, bool] = {}
 
             async def _route_guard(route) -> None:  # type: ignore[no-untyped-def]
                 req = route.request
@@ -133,10 +136,17 @@ async def analyze_url(
                 if req.resource_type in ("media", "font", "websocket", "eventsource"):
                     await route.abort("blockedbyclient")
                     return
-                # Re-validate EVERY subresource & redirect hop against SSRF guard!
-                try:
-                    await validate_url_async(req_url, timeout=1.2)
-                except SSRFBlockedError:
+                # Re-validate EVERY navigation hop and every unseen subresource host
+                host_key = canonicalize_url(req_url).hostname_ascii
+                if req.is_navigation_request() or host_key not in validated_hosts:
+                    try:
+                        await validate_url_async(req_url, timeout=3.0)
+                        validated_hosts[host_key] = True
+                    except SSRFBlockedError:
+                        validated_hosts[host_key] = False
+                        await route.abort("blockedbyclient")
+                        return
+                elif not validated_hosts[host_key]:
                     await route.abort("blockedbyclient")
                     return
                 if req.is_navigation_request():

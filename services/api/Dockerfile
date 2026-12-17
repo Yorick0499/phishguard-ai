@@ -7,17 +7,15 @@ RUN printf 'Acquire::Retries "8";\nAcquire::http::Timeout "60";\nAcquire::ForceI
     && apt-get update && apt-get install -y --no-install-recommends gcc libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY packages/phishguard_core /build/packages/phishguard_core
-COPY services/api/requirements.txt .wheelhouse* /build/wheels/
-
 ENV PIP_DEFAULT_TIMEOUT=120 \
     PIP_RETRIES=10 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
+COPY services/api/requirements.txt .wheelhouse* /build/wheels/
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m venv /opt/venv \
-    && /opt/venv/bin/pip install -q --find-links=/build/wheels /build/packages/phishguard_core \
-    && /opt/venv/bin/pip install -q --find-links=/build/wheels -r /build/wheels/requirements.txt
+    && (/opt/venv/bin/pip install -q --no-index --find-links=/build/wheels -r /build/wheels/requirements.txt tldextract idna \
+        || /opt/venv/bin/pip install -q --find-links=/build/wheels -r /build/wheels/requirements.txt tldextract idna)
 
 FROM python:3.12-slim AS runtime
 
@@ -29,6 +27,7 @@ RUN printf 'Acquire::Retries "8";\nAcquire::http::Timeout "60";\nAcquire::ForceI
 
 WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
+COPY packages/phishguard_core/src/phishguard_core /app/phishguard_core
 COPY services/api /app/services/api
 COPY services/__init__.py /app/services/__init__.py
 COPY ml/reports /app/reports

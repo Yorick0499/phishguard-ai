@@ -76,6 +76,9 @@ services:
         soft: 1024
         hard: 2048
     # CRITICAL ISOLATION: sandbox is NOT on backend_net (zero access to Postgres or Redis!)
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     networks:
       - sandbox_bridge_net
       - sandbox_egress_net
@@ -98,7 +101,7 @@ services:
       API_KEY_PEPPER: ${API_KEY_PEPPER:-change_me_generate_64_hex_chars}
       SANDBOX_URL: http://sandbox:8090
       SANDBOX_INTERNAL_TOKEN: ${SANDBOX_INTERNAL_TOKEN:-dev-only-sandbox-token}
-      SANDBOX_TIMEOUT_SECONDS: ${SANDBOX_TIMEOUT_SECONDS:-6}
+      SANDBOX_TIMEOUT_SECONDS: ${SANDBOX_TIMEOUT_SECONDS:-10}
       MODEL_ARTIFACTS_DIR: /app/artifacts
       FEEDS_DIR: /app/feeds
       REPORTS_DIR: /app/reports
@@ -111,6 +114,9 @@ services:
     pids_limit: 128
     mem_limit: 1536m
     cpus: 2.0
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     networks:
       - frontend_net
       - backend_net
@@ -137,6 +143,9 @@ services:
     pids_limit: 128
     mem_limit: 512m
     cpus: 1.0
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     networks:
       - backend_net
       - sandbox_bridge_net

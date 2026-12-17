@@ -18,19 +18,17 @@ RUN printf 'Acquire::Retries "8";\nAcquire::http::Timeout "60";\nAcquire::ForceI
     && useradd -u 10002 -g 10002 -m -s /usr/sbin/nologin sandbox
 
 WORKDIR /app
-COPY packages/phishguard_core /app/packages/phishguard_core
-COPY services/sandbox/requirements.txt .wheelhouse* /tmp/wheels/
-
+COPY services/sandbox/requirements.txt /tmp/requirements.txt
 RUN --mount=type=cache,target=/root/.cache/pip \
-    (pip install --root-user-action=ignore -q --no-index --find-links=/tmp/wheels /app/packages/phishguard_core -r /tmp/wheels/requirements.txt \
-     || pip install --root-user-action=ignore -q --find-links=/tmp/wheels /app/packages/phishguard_core -r /tmp/wheels/requirements.txt) \
-    && rm -rf /tmp/wheels
+    pip install --root-user-action=ignore -q -r /tmp/requirements.txt tldextract idna \
+    && rm -f /tmp/requirements.txt
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     playwright install --with-deps --only-shell chromium \
     && rm -rf /var/lib/apt/lists/* \
     && chown -R 10002:10002 /ms-playwright
 
+COPY packages/phishguard_core/src/phishguard_core /app/phishguard_core
 COPY services/__init__.py /app/services/__init__.py
 COPY services/sandbox /app/services/sandbox
 RUN chown -R 10002:10002 /app
