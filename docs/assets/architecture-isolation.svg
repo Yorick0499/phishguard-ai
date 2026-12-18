@@ -1,0 +1,265 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 790" width="1200" height="790" role="img" aria-label="PhishGuard AI Zero-Trust Docker Architecture and Network Isolation Boundaries">
+  <defs>
+    <linearGradient id="archBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#060A14"/>
+      <stop offset="100%" stop-color="#0B1222"/>
+    </linearGradient>
+    <pattern id="dotGrid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="0.9" fill="#1E293B" fill-opacity="0.7"/>
+    </pattern>
+    <marker id="arrCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38BDF8"/>
+    </marker>
+    <marker id="arrEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#10B981"/>
+    </marker>
+    <marker id="arrPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#A855F7"/>
+    </marker>
+    <marker id="arrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#F59E0B"/>
+    </marker>
+    <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#F43F5E"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect x="1" y="1" width="1198" height="788" rx="16" fill="url(#archBg)" stroke="#1E293B" stroke-width="1.5"/>
+  <rect x="2" y="2" width="1196" height="786" rx="15" fill="url(#dotGrid)"/>
+
+  <!-- Header -->
+  <text x="32" y="36" font-family="'Inter','Segoe UI',system-ui,sans-serif" font-size="17" font-weight="800" fill="#F8FAFC" letter-spacing="0.6">ZERO-TRUST DOCKER ARCHITECTURE &amp; NETWORK ISOLATION LAYERS</text>
+  <text x="32" y="55" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.8" fill="#94A3B8">Global Container Baseline: non-root USER · read_only: true · cap_drop: [ALL] · no-new-privileges · pids/mem/cpu caps · fail-closed secrets</text>
+
+  <!-- ====================================================================== -->
+  <!-- OUTSIDE DOCKER: EXTERNAL CLIENT (Left Column)                          -->
+  <!-- ====================================================================== -->
+  <rect x="24" y="88" width="180" height="160" rx="12" fill="#0B1324" stroke="#64748B" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <rect x="34" y="77" width="128" height="20" rx="5" fill="#1E293B"/>
+  <text x="98" y="91" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700" fill="#CBD5E1">EXTERNAL CLIENT</text>
+  <rect x="38" y="114" width="152" height="118" rx="8" fill="#0F1B33" stroke="#334155" stroke-width="1"/>
+  <text x="114" y="138" text-anchor="middle" font-family="'Inter',system-ui,sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">SOC / Browser</text>
+  <text x="114" y="156" text-anchor="middle" font-family="'Inter',system-ui,sans-serif" font-size="11" fill="#94A3B8">&amp; API Integrators</text>
+  <line x1="52" y1="168" x2="176" y2="168" stroke="#1E293B" stroke-width="1"/>
+  <text x="114" y="186" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#38BDF8">POST /api/v1/scan</text>
+  <text x="114" y="202" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#00F5D4">POST /scan/stream</text>
+  <text x="114" y="218" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" fill="#64748B">JWT / X-API-Key</text>
+
+  <!-- Outside Docker: Shared Core Note (Left Middle) -->
+  <rect x="24" y="274" width="180" height="186" rx="12" fill="#0B1324" stroke="#1E3A5F" stroke-width="1.2"/>
+  <rect x="34" y="263" width="144" height="20" rx="5" fill="#0F2942" stroke="#38BDF8" stroke-width="0.8"/>
+  <text x="106" y="277" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700" fill="#38BDF8">phishguard_core</text>
+  <text x="38" y="304" font-family="'Inter',system-ui,sans-serif" font-size="11" font-weight="700" fill="#E2E8F0">Single Source of Truth</text>
+  <text x="38" y="324" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#94A3B8">• RFC 3986 + IDNA</text>
+  <text x="38" y="341" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#94A3B8">• Homoglyph Norm</text>
+  <text x="38" y="358" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#94A3B8">• 76 Layer A Feats</text>
+  <text x="38" y="375" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#94A3B8">• ssrf_guard.py</text>
+  <text x="38" y="392" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#94A3B8">• SHA-256 Manifest</text>
+  <text x="38" y="409" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#94A3B8">• URL Defanging</text>
+  <text x="38" y="438" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" fill="#00F5D4">Mounted RO in API,</text>
+  <text x="38" y="450" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" fill="#00F5D4">Worker, Sandbox, Proxy</text>
+
+  <!-- Outside Docker: Public DNS / RDAP / TLS Internet (Bottom Left) -->
+  <rect x="24" y="544" width="180" height="114" rx="12" fill="#170E24" stroke="#A855F7" stroke-width="1.3" stroke-dasharray="5 4"/>
+  <rect x="34" y="533" width="144" height="20" rx="5" fill="#2E1065"/>
+  <text x="106" y="547" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.2" font-weight="700" fill="#D8B4FE">PUBLIC INFRASTRUCTURE</text>
+  <text x="114" y="576" text-anchor="middle" font-family="'Inter',system-ui,sans-serif" font-size="12" font-weight="700" fill="#F8FAFC">Live Threat Signals</text>
+  <text x="114" y="596" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#C084FC">DNS · SPF · DMARC</text>
+  <text x="114" y="613" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#C084FC">RDAP Domain Age</text>
+  <text x="114" y="630" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#C084FC">Pinned-IP TLS Certs</text>
+  <text x="114" y="648" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.8" fill="#94A3B8">Ports 80/443 · Public IPs Only</text>
+
+  <!-- ====================================================================== -->
+  <!-- OUTER DOCKER COMPOSE BOUNDARY                                          -->
+  <!-- ====================================================================== -->
+  <rect x="232" y="72" width="944" height="638" rx="14" fill="#09101E" fill-opacity="0.72" stroke="#334155" stroke-width="1.8"/>
+  <rect x="756" y="62" width="404" height="21" rx="6" fill="#0F172A" stroke="#38BDF8" stroke-width="1"/>
+  <text x="958" y="76" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.8" font-weight="700" fill="#38BDF8">DOCKER COMPOSE HOST · 8 HARDENED CONTAINERS · 6 NETWORKS</text>
+
+  <!-- ====================================================================== -->
+  <!-- ZONE 1: frontend_net (Edge & Web UI)                                   -->
+  <!-- ====================================================================== -->
+  <rect x="250" y="96" width="540" height="150" rx="11" fill="#0B182C" fill-opacity="0.75" stroke="#38BDF8" stroke-width="1.4"/>
+  <rect x="264" y="86" width="212" height="20" rx="5" fill="#0C2A44" stroke="#38BDF8" stroke-width="0.9"/>
+  <text x="370" y="100" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.8" font-weight="700" fill="#7DD3FC">ZONE 1 · frontend_net (bridge)</text>
+
+  <!-- nginx -->
+  <rect x="266" y="118" width="234" height="114" rx="8" fill="#0F172A" stroke="#38BDF8" stroke-width="1.1"/>
+  <text x="280" y="139" font-family="'Inter',system-ui,sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">nginx</text>
+  <text x="486" y="139" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#38BDF8">:8080 · uid 101</text>
+  <text x="280" y="159" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#CBD5E1">• OWASP Headers &amp; Strict CSP</text>
+  <text x="280" y="176" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#CBD5E1">• Rate Limit 10r/s + Burst</text>
+  <text x="280" y="193" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#CBD5E1">• SSE Unbuffered Proxy</text>
+  <text x="280" y="210" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#94A3B8">• Query-Stripped Logs · 128m</text>
+
+  <!-- web -->
+  <rect x="540" y="118" width="234" height="114" rx="8" fill="#0F172A" stroke="#38BDF8" stroke-width="1.1"/>
+  <text x="554" y="139" font-family="'Inter',system-ui,sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">web</text>
+  <text x="760" y="139" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#38BDF8">Next.js 15 :3000</text>
+  <text x="554" y="159" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#CBD5E1">• Live SSE Scanner &amp; Batch CSV</text>
+  <text x="554" y="176" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#CBD5E1">• TreeSHAP &amp; URL Anatomy XAI</text>
+  <text x="554" y="193" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#00F5D4">• Defanged hxxp:// (Zero XSS)</text>
+  <text x="554" y="210" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#94A3B8">• read_only + tmpfs · 512m</text>
+
+  <!-- Arrow Client -> Nginx -->
+  <line x1="204" y1="175" x2="262" y2="175" stroke="#38BDF8" stroke-width="2" marker-end="url(#arrCyan)"/>
+  <text x="228" y="166" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" font-weight="700" fill="#7DD3FC">:8080</text>
+  <!-- Arrow Nginx -> Web -->
+  <line x1="500" y1="175" x2="536" y2="175" stroke="#38BDF8" stroke-width="1.8" marker-end="url(#arrCyan)"/>
+
+  <!-- ====================================================================== -->
+  <!-- ZONE 2: CORE APPLICATION & ML INFERENCE PLANE                          -->
+  <!-- ====================================================================== -->
+  <rect x="250" y="268" width="540" height="196" rx="11" fill="#081C22" fill-opacity="0.72" stroke="#00F5D4" stroke-width="1.5"/>
+  <rect x="448" y="258" width="276" height="20" rx="5" fill="#083033" stroke="#00F5D4" stroke-width="0.9"/>
+  <text x="586" y="272" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.8" font-weight="700" fill="#00F5D4">ZONE 2 · CORE API &amp; ML INFERENCE PLANE</text>
+
+  <!-- api -->
+  <rect x="266" y="290" width="326" height="160" rx="8" fill="#0F172A" stroke="#00F5D4" stroke-width="1.2"/>
+  <text x="280" y="311" font-family="'Inter',system-ui,sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">api <tspan font-size="10.5" font-weight="500" fill="#94A3B8">(FastAPI Async · :8000)</tspan></text>
+  <text x="578" y="311" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" fill="#00F5D4">1.5GB · 2 CPU</text>
+  <text x="280" y="328" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.2" fill="#94A3B8">JWT + SHA-256 API Keys · Atomic Lua Rate Limiter</text>
+
+  <rect x="278" y="339" width="302" height="47" rx="6" fill="#0B2229" stroke="#00F5D4" stroke-width="0.8"/>
+  <text x="288" y="356" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700" fill="#00F5D4">TIER 1 FAST (&lt;35ms p95 · Offline · Zero-Pickle)</text>
+  <text x="288" y="374" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" fill="#CBD5E1">LGB + XGB + CatBoost + CharLin + CharCNN INT8</text>
+
+  <rect x="278" y="394" width="302" height="46" rx="6" fill="#131B36" stroke="#818CF8" stroke-width="0.8"/>
+  <text x="288" y="411" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700" fill="#A5B4FC">TIER 2 EVIDENCE FUSION (Deterministic)</text>
+  <text x="288" y="429" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" fill="#CBD5E1">Tranco/OpenPhish/URLhaus + Layer C Log-Odds</text>
+
+  <!-- worker -->
+  <rect x="606" y="290" width="168" height="160" rx="8" fill="#0F172A" stroke="#00F5D4" stroke-width="1.1"/>
+  <text x="618" y="311" font-family="'Inter',system-ui,sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">worker</text>
+  <text x="762" y="311" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" fill="#00F5D4">ARQ Async</text>
+  <text x="618" y="334" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.2" fill="#CBD5E1">• Batch CSV Jobs</text>
+  <text x="618" y="352" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.2" fill="#CBD5E1">• Async Enrichment</text>
+  <text x="618" y="370" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.2" fill="#CBD5E1">• Orphan Recovery</text>
+  <text x="618" y="388" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.2" fill="#CBD5E1">• RO Models/Feeds</text>
+  <text x="618" y="414" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.8" fill="#94A3B8">read_only · 1024m</text>
+  <text x="618" y="430" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.8" fill="#94A3B8">NOT on frontend_net</text>
+
+  <!-- Arrow Nginx -> API -->
+  <line x1="350" y1="232" x2="350" y2="286" stroke="#38BDF8" stroke-width="2" marker-end="url(#arrCyan)"/>
+  <text x="358" y="255" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.8" fill="#7DD3FC">/api/*</text>
+
+  <!-- ====================================================================== -->
+  <!-- ZONE 3: backend_net (internal: true — ZERO INTERNET)                   -->
+  <!-- ====================================================================== -->
+  <rect x="812" y="96" width="346" height="368" rx="11" fill="#071C17" fill-opacity="0.78" stroke="#10B981" stroke-width="1.8" stroke-dasharray="7 4"/>
+  <rect x="826" y="86" width="318" height="20" rx="5" fill="#064E3B" stroke="#10B981" stroke-width="1"/>
+  <text x="985" y="100" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700" fill="#6EE7B7">ZONE 3 · backend_net (internal: true)</text>
+
+  <!-- postgres -->
+  <rect x="828" y="122" width="314" height="132" rx="8" fill="#0F172A" stroke="#10B981" stroke-width="1.2"/>
+  <text x="844" y="145" font-family="'Inter',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="#F8FAFC">postgres:16-alpine</text>
+  <text x="1126" y="145" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#10B981">:5432 · 512m</text>
+  <text x="844" y="167" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#CBD5E1">• Multi-Tenant Scans &amp; Feedback</text>
+  <text x="844" y="185" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#CBD5E1">• Users, Scrypt Hashes, API Keys</text>
+  <text x="844" y="203" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#CBD5E1">• Durable BatchJob Queue State</text>
+  <text x="844" y="221" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.2" fill="#6EE7B7">• Advisory-Locked Schema Init</text>
+  <text x="844" y="239" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" fill="#94A3B8">• read_only + pg_data volume</text>
+
+  <!-- redis -->
+  <rect x="828" y="272" width="314" height="132" rx="8" fill="#0F172A" stroke="#10B981" stroke-width="1.2"/>
+  <text x="844" y="295" font-family="'Inter',system-ui,sans-serif" font-size="13.5" font-weight="700" fill="#F8FAFC">redis:7-alpine</text>
+  <text x="1126" y="295" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#10B981">:6379 · uid 999</text>
+  <text x="844" y="317" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#CBD5E1">• Atomic Lua Sliding-Window RL</text>
+  <text x="844" y="335" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#CBD5E1">• Layer C Enrichment TTL Cache</text>
+  <text x="844" y="353" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#CBD5E1">• ARQ Job Broker (Pooled)</text>
+  <text x="844" y="371" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.2" fill="#6EE7B7">• --requirepass · Ephemeral RAM</text>
+  <text x="844" y="389" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" fill="#94A3B8">• --save "" --appendonly no · 256m</text>
+
+  <!-- Hard Isolation Banner -->
+  <rect x="828" y="418" width="314" height="32" rx="6" fill="#064E3B" fill-opacity="0.7" stroke="#10B981" stroke-width="1"/>
+  <text x="985" y="438" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700" fill="#A7F3D0">ZERO INTERNET · UNREACHABLE FROM SANDBOX</text>
+
+  <!-- Arrows Zone 2 <-> Zone 3 -->
+  <line x1="774" y1="336" x2="824" y2="336" stroke="#10B981" stroke-width="2" marker-end="url(#arrEmerald)" marker-start="url(#arrEmerald)"/>
+  <path d="M 774 316 L 796 316 L 796 188 L 824 188" fill="none" stroke="#10B981" stroke-width="2" marker-end="url(#arrEmerald)"/>
+
+  <!-- ====================================================================== -->
+  <!-- ZONE 4: enrichment_egress_net (SSRF-Guarded Live Layer C)              -->
+  <!-- ====================================================================== -->
+  <rect x="250" y="486" width="336" height="206" rx="11" fill="#170F29" fill-opacity="0.78" stroke="#A855F7" stroke-width="1.5"/>
+  <rect x="264" y="476" width="236" height="20" rx="5" fill="#3B0764" stroke="#A855F7" stroke-width="0.9"/>
+  <text x="382" y="490" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.4" font-weight="700" fill="#E9D5FF">ZONE 4 · enrichment_egress_net</text>
+
+  <rect x="266" y="510" width="304" height="80" rx="8" fill="#0F172A" stroke="#A855F7" stroke-width="1.2"/>
+  <text x="280" y="531" font-family="'Inter',system-ui,sans-serif" font-size="12.5" font-weight="700" fill="#F8FAFC">ssrf_guard.py Mandatory Gate</text>
+  <text x="280" y="550" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.2" fill="#D8B4FE">• Dual-Stack IPv4+IPv6 DNS Check</text>
+  <text x="280" y="566" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.2" fill="#CBD5E1">• Blocks RFC1918, Loopback, Metadata</text>
+  <text x="280" y="582" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.2" fill="#CBD5E1">• Blocks CGNAT, ::ffff:, Hex/Octal IP</text>
+
+  <rect x="266" y="604" width="304" height="72" rx="8" fill="#0F172A" stroke="#7E22CE" stroke-width="1"/>
+  <text x="280" y="624" font-family="'Inter',system-ui,sans-serif" font-size="12" font-weight="700" fill="#E2E8F0">SSRF-Safe Enrichment Clients</text>
+  <text x="280" y="643" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.2" fill="#CBD5E1">• DNS / SPF / DMARC (1.1.1.1 / 8.8.8.8)</text>
+  <text x="280" y="660" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.2" fill="#CBD5E1">• Per-Hop RDAP + Pinned-IP TLS Socket</text>
+
+  <!-- Arrows API -> Zone 4 -> Public Infra -->
+  <line x1="534" y1="450" x2="534" y2="506" stroke="#A855F7" stroke-width="2" marker-end="url(#arrPurple)"/>
+  <line x1="418" y1="590" x2="418" y2="601" stroke="#A855F7" stroke-width="1.6" marker-end="url(#arrPurple)"/>
+  <line x1="266" y1="600" x2="208" y2="600" stroke="#A855F7" stroke-width="2" marker-end="url(#arrPurple)"/>
+
+  <!-- ====================================================================== -->
+  <!-- ZONE 5: TWO-CONTAINER ZERO-TRUST SANDBOX ISOLATION                     -->
+  <!-- ====================================================================== -->
+  <rect x="606" y="486" width="552" height="206" rx="11" fill="#1F120A" fill-opacity="0.82" stroke="#F59E0B" stroke-width="2"/>
+  <rect x="752" y="476" width="392" height="20" rx="5" fill="#451A03" stroke="#F59E0B" stroke-width="1"/>
+  <text x="948" y="490" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.2" font-weight="700" fill="#FDE68A">ZONE 5 · TWO-CONTAINER ZERO-TRUST SANDBOX</text>
+
+  <!-- Sub-compartment A: sandbox (internal only) -->
+  <rect x="620" y="508" width="250" height="170" rx="9" fill="#0F172A" stroke="#F59E0B" stroke-width="1.5" stroke-dasharray="6 3"/>
+  <rect x="630" y="516" width="230" height="20" rx="4" fill="#451A03" fill-opacity="0.8"/>
+  <text x="745" y="530" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" font-weight="700" fill="#FBBF24">bridge_net + proxy_net (internal)</text>
+  <text x="632" y="555" font-family="'Inter',system-ui,sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">sandbox <tspan font-size="10" font-weight="500" fill="#94A3B8">(Chromium :8090)</tspan></text>
+  <text x="632" y="574" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.1" fill="#CBD5E1">• HMAC X-Sandbox-Token Auth</text>
+  <text x="632" y="590" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.1" fill="#CBD5E1">• Auth/Brand DOM + Max 5 Hops</text>
+  <text x="632" y="606" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.1" fill="#CBD5E1">• Safe PNG Screenshot (6s Nav)</text>
+  <text x="632" y="622" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.1" fill="#94A3B8">• read_only · tmpfs · 1GB/1.5CPU</text>
+  <rect x="630" y="638" width="230" height="28" rx="5" fill="#7C2D12" fill-opacity="0.55" stroke="#F59E0B" stroke-width="0.9"/>
+  <text x="745" y="656" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" font-weight="700" fill="#FDE68A">ZERO DB · ZERO REDIS · NO INTERNET</text>
+
+  <!-- Sub-compartment B: sandbox-egress-proxy -->
+  <rect x="900" y="508" width="244" height="170" rx="9" fill="#0F172A" stroke="#F43F5E" stroke-width="1.5"/>
+  <rect x="910" y="516" width="224" height="20" rx="4" fill="#4C0519" fill-opacity="0.9"/>
+  <text x="1022" y="530" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" font-weight="700" fill="#FDA4AF">sandbox_proxy_net → egress_net</text>
+  <text x="912" y="555" font-family="'Inter',system-ui,sans-serif" font-size="12.5" font-weight="700" fill="#F8FAFC">sandbox-egress-proxy</text>
+  <text x="912" y="574" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.1" fill="#CBD5E1">• HTTP &amp; CONNECT Proxy (:3128)</text>
+  <text x="912" y="590" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.1" fill="#CBD5E1">• Strips Spoofed Host: Header</text>
+  <text x="912" y="606" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.1" fill="#FDA4AF">• Pinned-IP TCP Sockets Only</text>
+  <text x="912" y="622" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.1" fill="#94A3B8">• Kills DNS Rebinding / TOCTOU</text>
+  <rect x="910" y="638" width="224" height="28" rx="5" fill="#881337" fill-opacity="0.55" stroke="#F43F5E" stroke-width="0.9"/>
+  <text x="1022" y="656" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" font-weight="700" fill="#FECDD3">SOLE BROWSER EGRESS (80/443)</text>
+
+  <!-- Arrow API/Worker -> Sandbox (via sandbox_bridge_net) -->
+  <line x1="670" y1="450" x2="670" y2="504" stroke="#F59E0B" stroke-width="2" marker-end="url(#arrAmber)"/>
+  <text x="678" y="473" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.6" fill="#FBBF24">bridge_net</text>
+
+  <!-- Arrow Sandbox -> Egress Proxy -->
+  <line x1="870" y1="593" x2="896" y2="593" stroke="#F43F5E" stroke-width="2" marker-end="url(#arrRed)"/>
+
+  <!-- ====================================================================== -->
+  <!-- BOTTOM ROW OUTSIDE DOCKER: LEGEND + UNTRUSTED TARGET URL               -->
+  <!-- ====================================================================== -->
+  <!-- Legend -->
+  <rect x="24" y="726" width="844" height="44" rx="9" fill="#0B1324" stroke="#1E293B" stroke-width="1.2"/>
+  <line x1="42" y1="748" x2="68" y2="748" stroke="#38BDF8" stroke-width="2"/>
+  <text x="76" y="752" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#CBD5E1">Routed Bridge Network</text>
+  <line x1="234" y1="748" x2="262" y2="748" stroke="#10B981" stroke-width="2" stroke-dasharray="5 3"/>
+  <text x="270" y="752" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#6EE7B7">internal: true (Zero Internet)</text>
+  <line x1="482" y1="748" x2="508" y2="748" stroke="#F59E0B" stroke-width="2" stroke-dasharray="5 3"/>
+  <text x="516" y="752" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#FDE68A">Zero-Trust Sandbox Boundary</text>
+  <line x1="712" y1="748" x2="738" y2="748" stroke="#F43F5E" stroke-width="2"/>
+  <text x="746" y="752" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#FDA4AF">Pinned Egress</text>
+
+  <!-- Untrusted Target Box -->
+  <rect x="896" y="724" width="262" height="48" rx="10" fill="#2A0915" stroke="#F43F5E" stroke-width="1.6"/>
+  <text x="1027" y="745" text-anchor="middle" font-family="'Inter',system-ui,sans-serif" font-size="12.5" font-weight="800" fill="#FECDD3">UNTRUSTED TARGET URL</text>
+  <text x="1027" y="762" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" fill="#FDA4AF">Public Internet · Pinned IP Only</text>
+
+  <!-- Arrow Egress Proxy -> Untrusted Target -->
+  <line x1="1027" y1="678" x2="1027" y2="720" stroke="#F43F5E" stroke-width="2.2" marker-end="url(#arrRed)"/>
+  <text x="1036" y="704" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.6" font-weight="700" fill="#FDA4AF">sandbox_egress_net</text>
+</svg>

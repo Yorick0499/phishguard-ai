@@ -1,0 +1,188 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 475" width="1200" height="475" role="img" aria-label="PhishGuard AI Final System Evaluation Scorecard">
+  <defs>
+    <linearGradient id="scBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#060A14"/>
+      <stop offset="100%" stop-color="#0C1427"/>
+    </linearGradient>
+    <linearGradient id="heroCardGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1E28"/>
+      <stop offset="100%" stop-color="#0B1324"/>
+    </linearGradient>
+    <linearGradient id="barTop" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00F5D4"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="barSub" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+    <pattern id="scGrid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1E293B" stroke-width="0.6" stroke-opacity="0.4"/>
+    </pattern>
+  </defs>
+
+  <!-- Outer Frame -->
+  <rect x="1" y="1" width="1198" height="473" rx="16" fill="url(#scBg)" stroke="#1E293B" stroke-width="1.5"/>
+  <rect x="2" y="2" width="1196" height="471" rx="15" fill="url(#scGrid)"/>
+
+  <!-- Header -->
+  <text x="32" y="37" font-family="'Inter','Segoe UI',system-ui,sans-serif" font-size="17" font-weight="800" fill="#F8FAFC" letter-spacing="0.6">FINAL SYSTEM EVALUATION SCORECARD · ZERO-LEAKAGE BENCHMARK</text>
+  <text x="32" y="56" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.8" fill="#94A3B8">Verified System Core: stacking_tier1_calibrated (Platt-Calibrated 5-Model Stack) + Tier 2 Deterministic Live Evidence</text>
+  <rect x="896" y="20" width="272" height="28" rx="6" fill="#064E3B" fill-opacity="0.65" stroke="#10B981" stroke-width="1"/>
+  <text x="1032" y="38" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" font-weight="700" fill="#6EE7B7">0 SHARED DOMAINS · 120,923 TRAIN</text>
+
+  <!-- ====================================================================== -->
+  <!-- LEFT PANEL: OFFICIAL FINAL SYSTEM SCORE                                -->
+  <!-- ====================================================================== -->
+  <rect x="30" y="76" width="424" height="374" rx="12" fill="url(#heroCardGrad)" stroke="#00F5D4" stroke-width="1.6"/>
+  <rect x="46" y="92" width="268" height="22" rx="5" fill="#083033" stroke="#00F5D4" stroke-width="0.8"/>
+  <text x="180" y="107" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700" fill="#00F5D4">FINAL PRODUCTION SYSTEM SCORE</text>
+
+  <!-- KPI 1: Test ROC-AUC -->
+  <rect x="46" y="126" width="188" height="82" rx="9" fill="#0B1324" stroke="#1E3A5F" stroke-width="1.1"/>
+  <text x="60" y="146" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700" fill="#64748B">TEST ROC-AUC</text>
+  <text x="60" y="178" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="29" font-weight="800" fill="#00F5D4">0.9841</text>
+  <text x="60" y="197" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#94A3B8">PR-AUC: 0.9847</text>
+
+  <!-- KPI 2: Test F1 -->
+  <rect x="250" y="126" width="188" height="82" rx="9" fill="#0B1324" stroke="#1E3A5F" stroke-width="1.1"/>
+  <text x="264" y="146" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700" fill="#64748B">TEST F1-SCORE</text>
+  <text x="264" y="178" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="29" font-weight="800" fill="#10B981">0.9280</text>
+  <text x="264" y="197" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#6EE7B7">+0.2330 vs Legacy</text>
+
+  <!-- KPI 3: OOT Live Holdout -->
+  <rect x="46" y="220" width="188" height="82" rx="9" fill="#0B1324" stroke="#1E3A5F" stroke-width="1.1"/>
+  <text x="60" y="240" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700" fill="#64748B">OOT LIVE ROC-AUC</text>
+  <text x="60" y="272" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="29" font-weight="800" fill="#38BDF8">0.9565</text>
+  <text x="60" y="291" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#94A3B8">OOT F1: 0.8483 (12.9k)</text>
+
+  <!-- KPI 4: Calibration ECE -->
+  <rect x="250" y="220" width="188" height="82" rx="9" fill="#0B1324" stroke="#1E3A5F" stroke-width="1.1"/>
+  <text x="264" y="240" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700" fill="#64748B">CALIBRATION ECE</text>
+  <text x="264" y="272" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="29" font-weight="800" fill="#C084FC">0.0032</text>
+  <text x="264" y="291" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#94A3B8">Brier: 0.0503 (Platt)</text>
+
+  <!-- Latency SLA Gauge -->
+  <rect x="46" y="314" width="392" height="58" rx="9" fill="#0B1324" stroke="#1E3A5F" stroke-width="1.1"/>
+  <text x="60" y="334" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" font-weight="700" fill="#94A3B8">CPU LATENCY SLA (&lt;40 ms p95)</text>
+  <text x="424" y="334" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" font-weight="700" fill="#00F5D4">p50 24.79ms · p95 34.08ms</text>
+  <rect x="60" y="346" width="364" height="12" rx="6" fill="#1E293B"/>
+  <rect x="60" y="346" width="310" height="12" rx="6" fill="url(#barTop)"/>
+  <line x1="285" y1="344" x2="285" y2="360" stroke="#F8FAFC" stroke-width="1.5" stroke-opacity="0.7"/>
+
+  <!-- Tier 2 Note -->
+  <rect x="46" y="384" width="392" height="52" rx="9" fill="#101A33" stroke="#334155" stroke-width="1"/>
+  <text x="60" y="404" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.2" font-weight="700" fill="#A5B4FC">+ TIER 2 LIVE EVIDENCE LAYER (DETERMINISTIC)</text>
+  <text x="60" y="422" font-family="'Inter',system-ui,sans-serif" font-size="10.8" fill="#CBD5E1">Auditable DNS/RDAP/TLS/Tranco/Sandbox log-odds + IOC overrides.</text>
+
+  <!-- ====================================================================== -->
+  <!-- RIGHT TOP PANEL: 7-MODEL COMPARISON BAR CHART                          -->
+  <!-- ====================================================================== -->
+  <rect x="474" y="76" width="694" height="240" rx="12" fill="#0B1324" stroke="#1E293B" stroke-width="1.3"/>
+  <text x="494" y="102" font-family="'Inter',system-ui,sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">Model Benchmark Ranking (Domain-Grouped Test ROC-AUC)</text>
+  <text x="1148" y="102" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9.5" fill="#64748B">Scale: 0.94 → 1.00 | Test F1 | OOT AUC</text>
+
+  <!-- Column headers -->
+  <text x="494" y="122" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" font-weight="700" fill="#64748B">MODEL</text>
+  <text x="724" y="122" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" font-weight="700" fill="#64748B">TEST ROC-AUC</text>
+  <text x="1022" y="122" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" font-weight="700" fill="#64748B">ROC-AUC</text>
+  <text x="1086" y="122" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" font-weight="700" fill="#64748B">TEST F1</text>
+  <text x="1150" y="122" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="9" font-weight="700" fill="#64748B">OOT AUC</text>
+
+  <!-- Bar track x=724, width=230 corresponds to 0.94..1.00 (each 0.01 = 38.33px) -->
+  <!-- Row 1: stacking_tier1_calibrated (0.9841 -> (0.9841-0.94)/0.06 * 230 = 169px) -->
+  <rect x="488" y="130" width="668" height="25" rx="5" fill="#083033" fill-opacity="0.55" stroke="#00F5D4" stroke-width="0.7"/>
+  <text x="496" y="146" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.2" font-weight="700" fill="#00F5D4">stacking_tier1_calibrated ★</text>
+  <rect x="724" y="137" width="230" height="11" rx="5" fill="#1E293B"/>
+  <rect x="724" y="137" width="169" height="11" rx="5" fill="url(#barTop)"/>
+  <text x="1022" y="146" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.2" font-weight="800" fill="#00F5D4">0.9841</text>
+  <text x="1086" y="146" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.2" font-weight="700" fill="#10B981">0.9280</text>
+  <text x="1150" y="146" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10.2" font-weight="700" fill="#38BDF8">0.9565</text>
+
+  <!-- Row 2: char_cnn_bigru_onnx_int8 (0.9773 -> 143px) -->
+  <text x="496" y="172" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#E2E8F0">char_cnn_bigru_onnx_int8</text>
+  <rect x="724" y="163" width="230" height="10" rx="5" fill="#1E293B"/>
+  <rect x="724" y="163" width="143" height="10" rx="5" fill="url(#barSub)"/>
+  <text x="1022" y="172" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#E2E8F0">0.9773</text>
+  <text x="1086" y="172" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#CBD5E1">0.9120</text>
+  <text x="1150" y="172" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#94A3B8">0.9577</text>
+
+  <!-- Row 3: char_ngram_linear (0.9773 -> 143px) -->
+  <text x="496" y="197" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#E2E8F0">char_ngram_linear</text>
+  <rect x="724" y="188" width="230" height="10" rx="5" fill="#1E293B"/>
+  <rect x="724" y="188" width="143" height="10" rx="5" fill="url(#barSub)"/>
+  <text x="1022" y="197" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#E2E8F0">0.9773</text>
+  <text x="1086" y="197" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#CBD5E1">0.9156</text>
+  <text x="1150" y="197" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#94A3B8">0.9426</text>
+
+  <!-- Row 4: electra_small_fp16 (0.9729 -> 126px) -->
+  <text x="496" y="222" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#94A3B8">electra_small_fp16 (bench)</text>
+  <rect x="724" y="213" width="230" height="10" rx="5" fill="#1E293B"/>
+  <rect x="724" y="213" width="126" height="10" rx="5" fill="#818CF8"/>
+  <text x="1022" y="222" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#CBD5E1">0.9729</text>
+  <text x="1086" y="222" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#94A3B8">0.9063</text>
+  <text x="1150" y="222" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#C084FC">0.9616</text>
+
+  <!-- Row 5: lightgbm (0.9658 -> 99px) -->
+  <text x="496" y="247" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#CBD5E1">lightgbm (.txt)</text>
+  <rect x="724" y="238" width="230" height="10" rx="5" fill="#1E293B"/>
+  <rect x="724" y="238" width="99" height="10" rx="5" fill="#38BDF8" fill-opacity="0.78"/>
+  <text x="1022" y="247" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#CBD5E1">0.9658</text>
+  <text x="1086" y="247" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#94A3B8">0.8858</text>
+  <text x="1150" y="247" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#94A3B8">0.9467</text>
+
+  <!-- Row 6: xgboost_cuda (0.9657 -> 99px) -->
+  <text x="496" y="272" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#CBD5E1">xgboost_cuda (.ubj)</text>
+  <rect x="724" y="263" width="230" height="10" rx="5" fill="#1E293B"/>
+  <rect x="724" y="263" width="99" height="10" rx="5" fill="#38BDF8" fill-opacity="0.72"/>
+  <text x="1022" y="272" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#CBD5E1">0.9657</text>
+  <text x="1086" y="272" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#94A3B8">0.8880</text>
+  <text x="1150" y="272" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#94A3B8">0.9485</text>
+
+  <!-- Row 7: catboost (0.9655 -> 98px) -->
+  <text x="496" y="297" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#CBD5E1">catboost (.cbm)</text>
+  <rect x="724" y="288" width="230" height="10" rx="5" fill="#1E293B"/>
+  <rect x="724" y="288" width="98" height="10" rx="5" fill="#38BDF8" fill-opacity="0.66"/>
+  <text x="1022" y="297" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#CBD5E1">0.9655</text>
+  <text x="1086" y="297" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#94A3B8">0.8871</text>
+  <text x="1150" y="297" text-anchor="end" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" fill="#94A3B8">0.9487</text>
+
+  <!-- ====================================================================== -->
+  <!-- RIGHT BOTTOM PANEL: SECURITY SLICES + STACK META-WEIGHTS               -->
+  <!-- ====================================================================== -->
+  <rect x="474" y="330" width="694" height="120" rx="12" fill="#0B1324" stroke="#1E293B" stroke-width="1.3"/>
+
+  <!-- 3 Slice Mini Cards -->
+  <rect x="490" y="346" width="132" height="88" rx="8" fill="#0F1B33" stroke="#1E3A5F" stroke-width="1"/>
+  <text x="502" y="365" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.8" font-weight="700" fill="#38BDF8">HTTPS PHISHING</text>
+  <text x="502" y="394" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="21" font-weight="800" fill="#F8FAFC">0.9919</text>
+  <text x="502" y="411" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.6" fill="#94A3B8">AUC · 11,855 Test</text>
+  <text x="502" y="424" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.5" fill="#6EE7B7">Rec@1%FPR: 89.5%</text>
+
+  <rect x="632" y="346" width="132" height="88" rx="8" fill="#0F1B33" stroke="#1E3A5F" stroke-width="1"/>
+  <text x="644" y="365" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.8" font-weight="700" fill="#00F5D4">BRAND SPOOFING</text>
+  <text x="644" y="394" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="21" font-weight="800" fill="#F8FAFC">0.9962</text>
+  <text x="644" y="411" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.6" fill="#94A3B8">AUC · 1,656 Test</text>
+  <text x="644" y="424" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.5" fill="#6EE7B7">F1: 0.9844</text>
+
+  <rect x="774" y="346" width="132" height="88" rx="8" fill="#0F1B33" stroke="#1E3A5F" stroke-width="1"/>
+  <text x="786" y="365" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.8" font-weight="700" fill="#C084FC">IDN HOMOGLYPH</text>
+  <text x="786" y="394" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="21" font-weight="800" fill="#F8FAFC">0.9918</text>
+  <text x="786" y="411" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.6" fill="#94A3B8">AUC · 275 OOT</text>
+  <text x="786" y="424" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.5" fill="#6EE7B7">F1: 0.9886</text>
+
+  <!-- Meta-Learner Weight Composition -->
+  <rect x="918" y="346" width="234" height="88" rx="8" fill="#0F1B33" stroke="#1E3A5F" stroke-width="1"/>
+  <text x="930" y="365" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.8" font-weight="700" fill="#CBD5E1">ENSEMBLE META-WEIGHTS</text>
+  <!-- Stacked bar width=210: CharLin 96px, LGB 46px, CharCNN 45px, CatBoost 20px, XGB 3px -->
+  <rect x="930" y="376" width="96" height="14" rx="2" fill="#00F5D4"/>
+  <rect x="1026" y="376" width="46" height="14" fill="#38BDF8"/>
+  <rect x="1072" y="376" width="45" height="14" fill="#A855F7"/>
+  <rect x="1117" y="376" width="20" height="14" fill="#10B981"/>
+  <rect x="1137" y="376" width="3" height="14" rx="1" fill="#F59E0B"/>
+  <!-- Legend lines -->
+  <text x="930" y="407" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.4" fill="#00F5D4">■ CharLin 0.56</text>
+  <text x="1038" y="407" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.4" fill="#38BDF8">■ LGB 0.27</text>
+  <text x="930" y="423" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.4" fill="#C084FC">■ CharCNN 0.26</text>
+  <text x="1038" y="423" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="8.4" fill="#10B981">■ Cat 0.12 · XGB</text>
+</svg>

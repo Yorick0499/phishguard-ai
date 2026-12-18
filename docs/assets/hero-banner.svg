@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 310" width="1200" height="310" role="img" aria-label="PhishGuard AI Cybersecurity Hero Banner">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#050914"/>
+      <stop offset="50%" stop-color="#0B1325"/>
+      <stop offset="100%" stop-color="#070D1A"/>
+    </linearGradient>
+    <linearGradient id="cyanEmerald" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00F5D4"/>
+      <stop offset="55%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="accentLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00F5D4" stop-opacity="0.95"/>
+      <stop offset="55%" stop-color="#38BDF8" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="shieldGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#00F5D4" stop-opacity="0.22"/>
+      <stop offset="65%" stop-color="#38BDF8" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#00F5D4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="topRightGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#6366F1" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="cyberGrid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1E293B" stroke-width="0.7" stroke-opacity="0.45"/>
+      <circle cx="0" cy="0" r="1.1" fill="#334155" fill-opacity="0.65"/>
+    </pattern>
+    <clipPath id="bannerClip">
+      <rect x="1" y="1" width="1198" height="308" rx="16"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#bannerClip)">
+    <rect x="0" y="0" width="1200" height="310" fill="url(#bgGrad)"/>
+    <rect x="0" y="0" width="1200" height="310" fill="url(#cyberGrid)"/>
+    <circle cx="145" cy="158" r="165" fill="url(#shieldGlow)"/>
+    <circle cx="1050" cy="52" r="210" fill="url(#topRightGlow)"/>
+
+    <!-- Top Telemetry Bar -->
+    <rect x="0" y="0" width="1200" height="40" fill="#080F1E" fill-opacity="0.88"/>
+    <line x1="0" y1="40" x2="1200" y2="40" stroke="#1E293B" stroke-width="1"/>
+    <circle cx="34" cy="20" r="4.5" fill="#10B981"/>
+    <circle cx="34" cy="20" r="8.5" fill="#10B981" fill-opacity="0.22"/>
+    <text x="52" y="24" font-family="'JetBrains Mono','Fira Code',ui-monospace,monospace" font-size="11" font-weight="600" fill="#94A3B8" letter-spacing="1.2">PHISHGUARD // ZERO-TRUST THREAT DETECTION ENGINE</text>
+    <text x="1168" y="24" text-anchor="end" font-family="'JetBrains Mono','Fira Code',ui-monospace,monospace" font-size="11" font-weight="600" fill="#38BDF8" letter-spacing="0.8">[ DEFENSE-IN-DEPTH · SHA-256 VERIFIED · TIER 1 + TIER 2 ]</text>
+
+    <!-- Left Cyber Shield + Radar Emblem -->
+    <g transform="translate(145, 166)">
+      <!-- Radar Rings -->
+      <circle cx="0" cy="0" r="82" fill="none" stroke="#00F5D4" stroke-width="1.1" stroke-opacity="0.32" stroke-dasharray="6 5"/>
+      <circle cx="0" cy="0" r="68" fill="none" stroke="#38BDF8" stroke-width="1" stroke-opacity="0.25"/>
+      <!-- Crosshair Ticks -->
+      <line x1="0" y1="-92" x2="0" y2="-76" stroke="#00F5D4" stroke-width="1.5" stroke-opacity="0.65"/>
+      <line x1="0" y1="76" x2="0" y2="92" stroke="#00F5D4" stroke-width="1.5" stroke-opacity="0.65"/>
+      <line x1="-92" y1="0" x2="-76" y2="0" stroke="#00F5D4" stroke-width="1.5" stroke-opacity="0.65"/>
+      <line x1="76" y1="0" x2="92" y2="0" stroke="#00F5D4" stroke-width="1.5" stroke-opacity="0.65"/>
+      <!-- Shield Body -->
+      <path d="M 0 -56 L 46 -38 L 46 4 C 46 34 24 53 0 64 C -24 53 -46 34 -46 4 L -46 -38 Z" fill="#0B1324" stroke="url(#cyanEmerald)" stroke-width="2.5"/>
+      <path d="M 0 -46 L 36 -31 L 36 3 C 36 27 18 42 0 52 C -18 42 -36 27 -36 3 L -36 -31 Z" fill="#0F1C33" stroke="#1E293B" stroke-width="1"/>
+      <!-- Stylized Detection Eye / Circuit Inside Shield -->
+      <path d="M -25 0 Q 0 -22 25 0 Q 0 22 -25 0 Z" fill="none" stroke="#00F5D4" stroke-width="2"/>
+      <circle cx="0" cy="0" r="9" fill="#00F5D4" fill-opacity="0.18" stroke="#38BDF8" stroke-width="1.8"/>
+      <circle cx="0" cy="0" r="3.2" fill="#00F5D4"/>
+      <!-- Circuit Traces -->
+      <path d="M 0 -42 L 0 -24 M 0 24 L 0 44 M -32 -18 L -18 -10 M 32 -18 L 18 -10" stroke="#38BDF8" stroke-width="1.2" stroke-opacity="0.6"/>
+      <circle cx="0" cy="-24" r="2.2" fill="#38BDF8"/>
+      <circle cx="0" cy="24" r="2.2" fill="#10B981"/>
+    </g>
+
+    <!-- Title & Tagline -->
+    <text x="272" y="114" font-family="'Inter','Segoe UI',system-ui,sans-serif" font-size="50" font-weight="800" fill="#F8FAFC" letter-spacing="2">PHISHGUARD <tspan fill="url(#cyanEmerald)">AI</tspan></text>
+    <text x="274" y="146" font-family="'Inter','Segoe UI',system-ui,sans-serif" font-size="14.5" font-weight="500" fill="#CBD5E1">Production Two-Tier Hybrid Phishing URL Detector · Zero-Trust Playwright Sandbox · Explainable AI (TreeSHAP)</text>
+    <line x1="274" y1="164" x2="830" y2="164" stroke="url(#accentLine)" stroke-width="2"/>
+
+    <!-- 4 Telemetry KPI Cards -->
+    <!-- Card 1 -->
+    <rect x="272" y="186" width="212" height="92" rx="10" fill="#0D1628" stroke="#1E3A5F" stroke-width="1.2"/>
+    <rect x="272" y="186" width="4" height="92" rx="2" fill="#00F5D4"/>
+    <text x="288" y="208" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" font-weight="700" fill="#64748B" letter-spacing="0.8">SYSTEM ROC-AUC (TEST)</text>
+    <text x="288" y="242" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="27" font-weight="800" fill="#00F5D4">0.9841</text>
+    <text x="288" y="264" font-family="'Inter',system-ui,sans-serif" font-size="11" fill="#94A3B8">PR-AUC 0.9847 · F1 0.9280</text>
+
+    <!-- Card 2 -->
+    <rect x="498" y="186" width="212" height="92" rx="10" fill="#0D1628" stroke="#1E3A5F" stroke-width="1.2"/>
+    <rect x="498" y="186" width="4" height="92" rx="2" fill="#38BDF8"/>
+    <text x="514" y="208" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" font-weight="700" fill="#64748B" letter-spacing="0.8">TIER-1 CPU LATENCY</text>
+    <text x="514" y="242" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="27" font-weight="800" fill="#38BDF8">34.08 ms</text>
+    <text x="514" y="264" font-family="'Inter',system-ui,sans-serif" font-size="10.5" fill="#94A3B8">p95 (p50: 24.79 ms · SLA &lt;40ms)</text>
+
+    <!-- Card 3 -->
+    <rect x="724" y="186" width="212" height="92" rx="10" fill="#0D1628" stroke="#1E3A5F" stroke-width="1.2"/>
+    <rect x="724" y="186" width="4" height="92" rx="2" fill="#10B981"/>
+    <text x="740" y="208" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" font-weight="700" fill="#64748B" letter-spacing="0.8">DOCKER ISOLATION</text>
+    <text x="740" y="242" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="25" font-weight="800" fill="#10B981">6 NETWORKS</text>
+    <text x="740" y="264" font-family="'Inter',system-ui,sans-serif" font-size="11" fill="#94A3B8">3 internal · Pinned-IP Proxy</text>
+
+    <!-- Card 4 -->
+    <rect x="950" y="186" width="216" height="92" rx="10" fill="#0D1628" stroke="#1E3A5F" stroke-width="1.2"/>
+    <rect x="950" y="186" width="4" height="92" rx="2" fill="#A855F7"/>
+    <text x="966" y="208" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="10" font-weight="700" fill="#64748B" letter-spacing="0.8">ARTIFACT INTEGRITY</text>
+    <text x="966" y="242" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="24" font-weight="800" fill="#C084FC">ZERO-PICKLE</text>
+    <text x="966" y="264" font-family="'Inter',system-ui,sans-serif" font-size="11" fill="#94A3B8">ONNX INT8 · SHA-256 Manifest</text>
+  </g>
+
+  <!-- Crisp Outer Border -->
+  <rect x="1" y="1" width="1198" height="308" rx="16" fill="none" stroke="#1E293B" stroke-width="1.5"/>
+</svg>
