@@ -32,9 +32,10 @@ flowchart LR
         Guard --> Net["DNS / SPF / DMARC / RDAP / Pinned TLS"]
     end
 
-    subgraph sandbox_zone ["Isolated Sandbox (ZERO access to DB/Redis)"]
-        API -->|"sandbox_bridge_net (internal)"| Sandbox["Playwright Chromium (read_only, non-root, 5s timeout)"]
-        Sandbox -->|"sandbox_egress_net"| Target["Untrusted Target URL"]
+    subgraph sandbox_zone ["Two-Container Zero-Trust Sandbox (ZERO direct internet, ZERO DB/Redis)"]
+        API -->|"sandbox_bridge_net (internal)"| Sandbox["Playwright Chromium (read_only, non-root, NO internet)"]
+        Sandbox -->|"sandbox_proxy_net (internal)"| EgressProxy["SSRF-Enforcing Egress Proxy (Pinned-IP TCP Sockets)"]
+        EgressProxy -->|"sandbox_egress_net"| Target["Untrusted Target URL"]
     end
 ```
 
@@ -58,7 +59,10 @@ All models were trained and evaluated on the **exact same Domain-Grouped (`eTLD+
 | `char_cnn_bigru_onnx_int8` (FP16 → INT8) | 0.9773 | 0.9785 | 0.9120 | 0.6837 | 0.7400 | 0.9577 | 0.9237 | 0.8490 | 0.0605 | 0.0100 |
 | `electra_small_fp16` (14M benchmark) | 0.9729 | 0.9728 | 0.9063 | 0.5990 | 0.6669 | 0.9616 | 0.9276 | 0.8670 | 0.0664 | 0.0191 |
 | **`stacking_tier1_calibrated` (Prod Tier 1)** | **0.9841** | **0.9847** | **0.9280** | **0.7274** | **0.7834** | **0.9565** | **0.9187** | **0.8483** | **0.0503** | **0.0032** |
-| **`tier2_deep_fusion` (Layer A+B+C, 25% NaN)** | **0.9992** | **0.9992** | **0.9849** | **0.9645** | **0.9781** | — | — | — | **0.0109** | **0.0019** |
+
+> **Tier 2 Evidence Note:** Production Tier 2 layers deterministic, auditable log-odds adjustments from live SSRF-guarded enrichment (Tranco, RDAP age, IP-pinned TLS, Sandbox DOM/redirect signals) and IOC overrides (`OpenPhish`/`URLhaus`) on top of the calibrated Tier 1 stack. No synthetic-feature Tier 2 ML metric is claimed here; an ML Tier 2 fusion benchmark requires real, timestamp-aligned Layer C enrichment datasets.
+
+> **Evaluation Provenance:** Train `172,184` rows (`50.0%` pos, `120,923` unique domains) | Val `36,889` (`50.0%` pos) | Test `36,891` (`50.0%` pos) | OOT `12,963` (`37.9%` pos) | `0` shared domains between Train/Val/Test. Note that OOT hard negatives and high-precision HTTPS operating points (`Rec@0.5%FPR = 0.2778` on OOT HTTPS) remain active improvement targets; treat PhishGuard AI as a **decision-support / triage tool**, not a standalone security guarantee.
 
 ### Key Slice Metrics & Production Latency
 - **Tier 1 Full 5-Model Stack CPU Latency (SHA-256 verified, zero-pickle):** **`p50 = 24.79 ms`**, **`p95 = 34.08 ms`** (strictly under the `< 40 ms p95` SLA)
@@ -72,20 +76,21 @@ All models were trained and evaluated on the **exact same Domain-Grouped (`eTLD+
 
 Every security requirement is enforced in code and covered by automated tests in `tests/security/`:
 
-1. **SSRF & DNS Rebinding Guard (`packages/phishguard_core/src/phishguard_core/ssrf_guard.py`):**
-   - Only `http` and `https`, max URL length 2048, max 5 redirects.
+1. **SSRF & DNS Rebinding Guard (`packages/phishguard_core/src/phishguard_core/ssrf_guard.py` + `services/egress_proxy/`):**
+   - Only `http` and `https` on ports 80/443, max URL length 2048, max 5 redirects.
    - Blocks loopback, RFC1918 private networks, link-local / cloud metadata (`169.254.169.254`), CGNAT (`100.64.0.0/10`), IPv6 ULA/loopback/link-local, IPv4-mapped IPv6 (`::ffff:127.0.0.1`), and obfuscated IP encodings (decimal `2130706433`, hex `0x7f000001`, C-octal `0177.0.0.1`).
-   - Dual-homed DNS rebinding defense (every resolved IP must be global public) + IP pinning in TLS connections + per-request `page.route()` validation inside Playwright.
-2. **Hardened Multi-Network Docker Stack (`infra/docker-compose.yml`):**
+   - Concurrent IPv4 + IPv6 dual-stack DNS validation + connection-level IP pinning in TLS, per-hop RDAP redirect checks, and a dedicated **SSRF-Enforcing Egress Proxy** (`services/egress_proxy/`) for Playwright Chromium.
+2. **Hardened Two-Container Zero-Trust Docker Stack (`infra/docker-compose.yml`):**
+   - Fail-closed secrets (`${VAR:?must be set}` + startup validation in `APP_ENV=production`).
    - `backend_net` (`internal: true`): Postgres & Redis have zero internet egress.
-   - `sandbox_bridge_net` (`internal: true`) + `sandbox_egress_net`: Playwright sandbox has **zero connectivity** to Postgres, Redis, or internal services.
+   - `sandbox_bridge_net` (`internal: true`) + `sandbox_proxy_net` (`internal: true`): Playwright `sandbox` has **zero connectivity** to Postgres, Redis, or the public internet — all outbound connections must traverse `sandbox-egress-proxy` with pinned-IP TCP sockets.
    - All containers enforce non-root `USER`, `read_only: true`, `tmpfs` (`noexec,nosuid,nodev`), `cap_drop: ["ALL"]`, `no-new-privileges:true`, `pids_limit`, `mem_limit`, and `cpus`.
-3. **Zero Unsafe Deserialization:**
-   - **Zero `pickle` or `joblib`** in production. Models ship strictly as LightGBM `.txt`, XGBoost `.ubj`, CatBoost `.cbm`, ONNX INT8 `.onnx`, and pure JSON/NPZ weights (`allow_pickle=False`), cryptographically verified via `manifest.sha256.json` before load.
-4. **OWASP Web & API Security:**
-   - Strict CSP, HSTS, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`.
+3. **Zero Unsafe Deserialization & Fail-Closed Integrity:**
+   - **Zero `pickle` or `joblib`** in production. Models ship strictly as LightGBM `.txt`, XGBoost `.ubj`, CatBoost `.cbm`, ONNX INT8 `.onnx`, and pure JSON/NPZ weights (`allow_pickle=False`), verified for SHA-256 integrity, path containment (`is_relative_to`), and completeness via `manifest.sha256.json` before load (fail-closed in production).
+4. **OWASP Web, Auth & Multi-Tenant API Security:**
+   - Strict ownership authorization (`user_id == current_user.id`) on `/scans`, `/scans/{id}`, `/batch`, `/batch/{id}`, `/batch/{id}/export.csv`, and `/feedback`; fail-closed `401` on invalid/revoked JWT or API keys; token revocation via `/auth/logout`.
+   - `POST /api/v1/scan/stream` (no URLs in query strings or access logs), sensitive query parameter redaction, CSV formula injection neutralization, trusted-proxy client IP extraction, and auth/feedback rate limiting.
    - All URLs in UI & API responses are **defanged (`hxxp://`, `[.]`)** and rendered strictly as non-clickable text (zero `dangerouslySetInnerHTML`).
-   - Password hashing via `scrypt`, API keys hashed with SHA-256 + server pepper, sliding-window rate limiting.
 5. **Automated Security Gates (Verified):**
    - `bandit` SAST: **0 Medium / 0 High**
    - `ruff check --select S`: **0 errors**

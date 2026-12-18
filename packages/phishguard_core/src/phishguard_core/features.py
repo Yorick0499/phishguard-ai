@@ -15,6 +15,7 @@ from phishguard_core.constants import (
     FREE_HOSTING_DOMAINS,
     HIGH_ABUSE_TLDS,
     KNOWN_SHORTENERS,
+    SHARED_HOSTING_HOSTS,
     SUSPICIOUS_KEYWORDS,
     WEB_SCRIPT_EXTS,
 )
@@ -222,10 +223,17 @@ def extract_layer_a(raw_url: str, *, parsed: CanonicalURL | None = None) -> Extr
     # Exact-match shortener & free hosting (eliminates the t.co -> microsoft.com bug!)
     reg_dom = c.registered_domain.lower()
     is_shortener = 1.0 if reg_dom in KNOWN_SHORTENERS else 0.0
-    is_free_hosting = 1.0 if (reg_dom in FREE_HOSTING_DOMAINS and bool(c.subdomain)) else 0.0
-    # Special case: root sites like forms.gle or godaddysites.com subdomain
-    if reg_dom in {"forms.gle", "godaddysites.com", "000webhostapp.com", "trycloudflare.com"}:
-        is_free_hosting = 1.0
+    has_non_www_sub = bool(c.subdomain) and c.subdomain.lower() != "www"
+    is_free_hosting = (
+        1.0
+        if (
+            (reg_dom in FREE_HOSTING_DOMAINS and has_non_www_sub)
+            or host in SHARED_HOSTING_HOSTS
+            or reg_dom
+            in {"forms.gle", "godaddysites.com", "000webhostapp.com", "trycloudflare.com"}
+        )
+        else 0.0
+    )
 
     tld_lower = c.suffix.lower()
     primary_tld = tld_lower.rsplit(".", 1)[-1] if tld_lower else ""

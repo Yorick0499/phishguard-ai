@@ -1,22 +1,36 @@
-"""Integration tests for FastAPI endpoints (sync scan, SSE stream, SSRF defense, auth, API keys, batch, feedback)."""
+"""Integration tests for FastAPI endpoints: Auth, Cross-User IDOR (F-02), POST-SSE, CSV Injection, Redaction, Logout."""
 
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 # Isolate local integration tests from Docker hostnames inside .env (e.g. @postgres:5432)
+TEST_DB = Path(".logs/phishguard_test.db")
+if TEST_DB.exists():
+    TEST_DB.unlink()
+
+os.environ["APP_ENV"] = "development"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///./.logs/phishguard_test.db"
 os.environ["REDIS_URL"] = "redis://127.0.0.1:6399/0"
 os.environ["MODEL_ARTIFACTS_DIR"] = "ml/artifacts/prod"
 
-import pytest
-from httpx import ASGITransport, AsyncClient
-from services.api.app.database import init_db
-from services.api.app.main import app
+import pytest  # noqa: E402
+from httpx import ASGITransport, AsyncClient  # noqa: E402
+from services.api.app.database import init_db  # noqa: E402
+from services.api.app.main import app  # noqa: E402
+
+
+async def _register_or_login(client: AsyncClient, email: str, password: str) -> str:
+    r = await client.post("/api/v1/auth/register", json={"email": email, "password": password})
+    if r.status_code == 409:
+        r = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert r.status_code == 200
+    return str(r.json()["access_token"])
 
 
 @pytest.mark.asyncio
-async def test_api_end_to_end_flow() -> None:
+async def test_api_end_to_end_and_idor_isolation() -> None:
     await init_db()
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
@@ -27,18 +41,49 @@ async def test_api_end_to_end_flow() -> None:
         assert r_health.headers["x-frame-options"] == "DENY"
         assert "default-src 'none'" in r_health.headers["content-security-policy"]
 
-        # 2. Fast Tier 1 scan (benign)
-        r_benign = await client.post(
+        # 2. Unauthenticated access to history, batch, export, and feedback MUST return 401 (F-02)
+        assert (await client.get("/api/v1/scans")).status_code == 401
+        assert (await client.get("/api/v1/scans/nonexistent")).status_code == 401
+        assert (
+            await client.post(
+                "/api/v1/batch",
+                files={"file": ("u.csv", b"url\nhttps://example.com\n", "text/csv")},
+            )
+        ).status_code == 401
+        assert (await client.get("/api/v1/batch/nonexistent")).status_code == 401
+        assert (await client.get("/api/v1/batch/nonexistent/export.csv")).status_code == 401
+        assert (
+            await client.post(
+                "/api/v1/feedback", json={"scan_id": "x", "reported_label": "confirmed"}
+            )
+        ).status_code == 401
+
+        # 3. Invalid credentials MUST fail-closed (401), NEVER silently downgrade to anonymous
+        r_bad_tok = await client.post(
+            "/api/v1/scan",
+            json={"url": "https://example.com", "deep": False},
+            headers={"Authorization": "Bearer invalid.jwt.token"},
+        )
+        assert r_bad_tok.status_code == 401
+        r_bad_key = await client.post(
+            "/api/v1/scan",
+            json={"url": "https://example.com", "deep": False},
+            headers={"X-API-Key": "pg_live_invalid_key_12345"},
+        )
+        assert r_bad_key.status_code == 401
+
+        # 4. Anonymous fast preview scan works statelessly (persisted=False, scan_id=None)
+        r_anon = await client.post(
             "/api/v1/scan",
             json={"url": "https://www.microsoft.com/en-us/", "deep": False},
         )
-        assert r_benign.status_code == 200
-        d_b = r_benign.json()
-        assert d_b["defanged_url"].startswith("hxxps://www[.]microsoft[.]com/")
-        assert d_b["verdict"] in ("SAFE", "SUSPICIOUS", "PHISHING")
-        scan_id = d_b["scan_id"]
+        assert r_anon.status_code == 200
+        d_anon = r_anon.json()
+        assert d_anon["persisted"] is False
+        assert d_anon["scan_id"] is None
+        assert d_anon["defanged_url"].startswith("hxxps://www[.]microsoft[.]com/")
 
-        # 3. Deep scan against SSRF internal metadata IP MUST be blocked cleanly (never connects!)
+        # 5. Deep scan against SSRF metadata IP MUST be blocked cleanly & use tier2_evidence (not synthetic GBDT)
         r_ssrf = await client.post(
             "/api/v1/scan",
             json={
@@ -51,11 +96,12 @@ async def test_api_end_to_end_flow() -> None:
         d_s = r_ssrf.json()
         assert d_s["ssrf_blocked_reason"] is not None
         assert "private_ip_literal" in d_s["ssrf_blocked_reason"]
+        assert d_s["breakdown"]["tier"] in ("tier2_evidence", "tier2_ioc_override")
 
-        # 4. SSE Progressive Stream (against SSRF target so test runs offline in <50ms)
-        r_sse = await client.get(
+        # 6. POST-SSE Progressive Stream (no URL in query string!)
+        r_sse = await client.post(
             "/api/v1/scan/stream",
-            params={"url": "http://127.0.0.1/admin", "run_sandbox": "false"},
+            json={"url": "http://127.0.0.1/admin", "deep": True, "run_sandbox": False},
         )
         assert r_sse.status_code == 200
         body = r_sse.text
@@ -63,73 +109,110 @@ async def test_api_end_to_end_flow() -> None:
         assert "event: ssrf_blocked" in body
         assert "event: tier2_final" in body
 
-        # 5. Feedback Loop
-        r_fb = await client.post(
-            "/api/v1/feedback",
-            json={"scan_id": scan_id, "reported_label": "confirmed", "comment": "Verified benign"},
-        )
-        assert r_fb.status_code == 200
+        # 7. Register two distinct users (User A and User B) for strict IDOR testing
+        jwt_a = await _register_or_login(client, "user_a@example.com", "StrongPasswordA123!")
+        jwt_b = await _register_or_login(client, "user_b@example.com", "StrongPasswordB123!")
+        hdr_a = {"Authorization": f"Bearer {jwt_a}"}
+        hdr_b = {"Authorization": f"Bearer {jwt_b}"}
 
-        # 6. History & Detail
-        r_hist = await client.get("/api/v1/scans")
-        assert r_hist.status_code == 200
-        assert len(r_hist.json()) >= 2
-
-        r_det = await client.get(f"/api/v1/scans/{scan_id}")
-        assert r_det.status_code == 200
-        assert r_det.json()["scan_id"] == scan_id
-
-        # 7. Auth register + API Key creation + API Key auth + revocation
-        email = "analyst_test@example.com"
-        r_reg = await client.post(
-            "/api/v1/auth/register", json={"email": email, "password": "StrongPassword123!"}
-        )
-        if r_reg.status_code == 409:
-            r_reg = await client.post(
-                "/api/v1/auth/login", json={"email": email, "password": "StrongPassword123!"}
-            )
-        assert r_reg.status_code == 200
-        jwt_tok = r_reg.json()["access_token"]
-
+        # User A mints an API key and uses it to run a persisted scan with a sensitive query token
         r_key = await client.post(
-            "/api/v1/auth/api-keys",
-            json={"name": "CI Test Key"},
-            headers={"Authorization": f"Bearer {jwt_tok}"},
+            "/api/v1/auth/api-keys", json={"name": "User A Key"}, headers=hdr_a
         )
         assert r_key.status_code == 200
-        raw_api_key = r_key.json()["api_key"]
-        key_id = r_key.json()["id"]
-        assert raw_api_key.startswith("pg_live_")
+        raw_api_key_a = r_key.json()["api_key"]
+        key_id_a = r_key.json()["id"]
+        assert raw_api_key_a.startswith("pg_live_")
 
-        # Use API Key to list keys
-        r_keys = await client.get("/api/v1/auth/api-keys", headers={"X-API-Key": raw_api_key})
-        assert r_keys.status_code == 200
-        assert any(k["id"] == key_id for k in r_keys.json())
-
-        # Revoke API Key
-        r_del = await client.delete(
-            f"/api/v1/auth/api-keys/{key_id}", headers={"Authorization": f"Bearer {jwt_tok}"}
+        r_scan_a = await client.post(
+            "/api/v1/scan",
+            json={
+                "url": "https://www.microsoft.com/reset?token=SecretToken999&lang=en",
+                "deep": False,
+            },
+            headers={"X-API-Key": raw_api_key_a},
         )
-        assert r_del.status_code == 200
+        assert r_scan_a.status_code == 200
+        d_a = r_scan_a.json()
+        assert d_a["persisted"] is True
+        scan_id_a = d_a["scan_id"]
+        assert scan_id_a is not None
+        # Sensitive query token MUST be redacted before persistence/display
+        assert "SecretToken999" not in d_a["defanged_url"]
+        assert "REDACTED" in d_a["defanged_url"]
 
-        # 8. Batch CSV upload & export
-        csv_content = "url\nhttps://example.com\nhttps://paypal-verify.evil.xyz/login\n"
-        r_batch = await client.post(
+        # User A can read own scan & submit feedback
+        assert (await client.get(f"/api/v1/scans/{scan_id_a}", headers=hdr_a)).status_code == 200
+        r_hist_a = await client.get("/api/v1/scans", headers=hdr_a)
+        assert any(s["scan_id"] == scan_id_a for s in r_hist_a.json())
+        r_fb_a = await client.post(
+            "/api/v1/feedback",
+            json={"scan_id": scan_id_a, "reported_label": "confirmed", "comment": "Mine"},
+            headers=hdr_a,
+        )
+        assert r_fb_a.status_code == 200
+
+        # IDOR CHECK: User B MUST NOT see, read, or submit feedback on User A's scan!
+        r_hist_b = await client.get("/api/v1/scans", headers=hdr_b)
+        assert r_hist_b.status_code == 200
+        assert not any(s["scan_id"] == scan_id_a for s in r_hist_b.json())
+        assert (await client.get(f"/api/v1/scans/{scan_id_a}", headers=hdr_b)).status_code == 404
+        assert (
+            await client.post(
+                "/api/v1/feedback",
+                json={"scan_id": scan_id_a, "reported_label": "false_positive"},
+                headers=hdr_b,
+            )
+        ).status_code == 404
+
+        # 8. Batch CSV upload (User A) + CSV Formula Injection neutralization + Cross-User IDOR check
+        csv_content = "url\nhttps://example.com\n=CMD|' /C calc'!A0\n"
+        r_batch_a = await client.post(
             "/api/v1/batch",
             files={"file": ("urls.csv", csv_content.encode("utf-8"), "text/csv")},
+            headers=hdr_a,
         )
-        assert r_batch.status_code == 200
-        job_id = r_batch.json()["job_id"]
+        assert r_batch_a.status_code == 200
+        job_id_a = r_batch_a.json()["job_id"]
 
-        r_job = await client.get(f"/api/v1/batch/{job_id}")
-        assert r_job.status_code == 200
-        assert r_job.json()["total_urls"] == 2
+        r_job_a = await client.get(f"/api/v1/batch/{job_id_a}", headers=hdr_a)
+        assert r_job_a.status_code == 200
+        assert r_job_a.json()["total_urls"] == 2
 
-        r_csv = await client.get(f"/api/v1/batch/{job_id}/export.csv")
-        assert r_csv.status_code == 200
-        assert "defanged_url" in r_csv.text
+        r_csv_a = await client.get(f"/api/v1/batch/{job_id_a}/export.csv", headers=hdr_a)
+        assert r_csv_a.status_code == 200
+        assert "defanged_url" in r_csv_a.text
+        # Formula payload must not appear as unescaped leading '=' in any CSV line
+        for line in r_csv_a.text.splitlines()[1:]:
+            assert not line.startswith("=")
 
-        # 9. Model Health
+        # IDOR CHECK: User B MUST NOT read or export User A's batch job!
+        assert (await client.get(f"/api/v1/batch/{job_id_a}", headers=hdr_b)).status_code == 404
+        assert (
+            await client.get(f"/api/v1/batch/{job_id_a}/export.csv", headers=hdr_b)
+        ).status_code == 404
+
+        # Oversized batch upload (>1 MB) MUST return 413
+        r_big = await client.post(
+            "/api/v1/batch",
+            files={"file": ("huge.csv", b"a" * (1_048_576 + 10), "text/csv")},
+            headers=hdr_a,
+        )
+        assert r_big.status_code == 413
+
+        # 9. API Key revocation MUST cause 401 (fail-closed)
+        assert (
+            await client.delete(f"/api/v1/auth/api-keys/{key_id_a}", headers=hdr_a)
+        ).status_code == 200
+        assert (
+            await client.get("/api/v1/scans", headers={"X-API-Key": raw_api_key_a})
+        ).status_code == 401
+
+        # 10. JWT Logout revocation MUST invalidate previously issued token immediately
+        assert (await client.post("/api/v1/auth/logout", headers=hdr_a)).status_code == 200
+        assert (await client.get("/api/v1/auth/me", headers=hdr_a)).status_code == 401
+
+        # 11. Model Health
         r_mh = await client.get("/api/v1/model-health")
         assert r_mh.status_code == 200
         assert "live_stats" in r_mh.json()

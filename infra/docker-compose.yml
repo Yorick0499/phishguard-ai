@@ -1,8 +1,10 @@
-# Hardened Multi-Network Docker Compose Stack for PhishGuard AI
+# Hardened Multi-Network Zero-Trust Docker Compose Stack for PhishGuard AI
 # Defense-in-Depth:
+# - Fail-closed secrets: ALL secrets MUST be explicitly provided via .env or environment (NO insecure defaults)
 # - backend_net (internal: true): postgres & redis have ZERO internet access
 # - sandbox_bridge_net (internal: true): api/worker <-> sandbox ONLY (sandbox has ZERO access to postgres/redis)
-# - sandbox_egress_net: ONLY sandbox egresses to untrusted target URLs
+# - sandbox_proxy_net (internal: true): sandbox -> sandbox-egress-proxy ONLY (browser has ZERO direct internet!)
+# - sandbox_egress_net: ONLY sandbox-egress-proxy egresses to public internet using pinned-IP TCP sockets
 # - Every service: non-root, read_only, cap_drop: ALL, no-new-privileges, resource/PID caps
 
 services:
@@ -11,7 +13,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-phishguard}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_strong_db_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in environment}
       POSTGRES_DB: ${POSTGRES_DB:-phishguard}
     volumes:
       - pg_data:/var/lib/postgresql/data
@@ -36,7 +38,9 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-change_me_strong_redis_password}", "--save", "", "--appendonly", "no"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in environment}
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in environment}", "--save", "", "--appendonly", "no"]
     user: "999:999"
     read_only: true
     tmpfs:
@@ -49,18 +53,48 @@ services:
     networks:
       - backend_net
     healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-change_me_strong_redis_password}", "ping"]
+      test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 3s
       retries: 5
+
+  sandbox-egress-proxy:
+    build:
+      context: ..
+      dockerfile: services/egress_proxy/Dockerfile
+    restart: unless-stopped
+    environment:
+      EGRESS_PROXY_HOST: "0.0.0.0"
+      EGRESS_PROXY_PORT: "3128"
+      EGRESS_CONNECT_TIMEOUT: "4.0"
+      EGRESS_IDLE_TIMEOUT: "10.0"
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=32m
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 128m
+    cpus: 0.5
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    networks:
+      - sandbox_proxy_net
+      - sandbox_egress_net
 
   sandbox:
     build:
       context: ..
       dockerfile: services/sandbox/Dockerfile
     restart: unless-stopped
+    depends_on:
+      sandbox-egress-proxy:
+        condition: service_healthy
     environment:
-      SANDBOX_INTERNAL_TOKEN: ${SANDBOX_INTERNAL_TOKEN:-dev-only-sandbox-token}
+      APP_ENV: ${APP_ENV:-production}
+      SANDBOX_INTERNAL_TOKEN: ${SANDBOX_INTERNAL_TOKEN:?SANDBOX_INTERNAL_TOKEN must be set in environment}
+      SANDBOX_EGRESS_PROXY: http://sandbox-egress-proxy:3128
       SANDBOX_TIMEOUT_SECONDS: ${SANDBOX_TIMEOUT_SECONDS:-5}
     read_only: true
     tmpfs:
@@ -75,13 +109,12 @@ services:
       nofile:
         soft: 1024
         hard: 2048
-    # CRITICAL ISOLATION: sandbox is NOT on backend_net (zero access to Postgres or Redis!)
-    dns:
-      - 1.1.1.1
-      - 8.8.8.8
+    # CRITICAL ZERO-TRUST ISOLATION:
+    # - NOT on backend_net (zero access to Postgres/Redis)
+    # - NOT on sandbox_egress_net (zero direct internet; ALL egress forced through pinned-IP proxy)
     networks:
       - sandbox_bridge_net
-      - sandbox_egress_net
+      - sandbox_proxy_net
 
   api:
     build:
@@ -95,12 +128,12 @@ services:
         condition: service_healthy
     environment:
       APP_ENV: ${APP_ENV:-production}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-phishguard}:${POSTGRES_PASSWORD:-change_me_strong_db_password}@postgres:5432/${POSTGRES_DB:-phishguard}
-      REDIS_URL: redis://:${REDIS_PASSWORD:-change_me_strong_redis_password}@redis:6379/0
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change_me_generate_64_hex_chars_00000000000000000000000000}
-      API_KEY_PEPPER: ${API_KEY_PEPPER:-change_me_generate_64_hex_chars}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-phishguard}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in environment}@postgres:5432/${POSTGRES_DB:-phishguard}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in environment}@redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set in environment}
+      API_KEY_PEPPER: ${API_KEY_PEPPER:?API_KEY_PEPPER must be set in environment}
       SANDBOX_URL: http://sandbox:8090
-      SANDBOX_INTERNAL_TOKEN: ${SANDBOX_INTERNAL_TOKEN:-dev-only-sandbox-token}
+      SANDBOX_INTERNAL_TOKEN: ${SANDBOX_INTERNAL_TOKEN:?SANDBOX_INTERNAL_TOKEN must be set in environment}
       SANDBOX_TIMEOUT_SECONDS: ${SANDBOX_TIMEOUT_SECONDS:-10}
       MODEL_ARTIFACTS_DIR: /app/artifacts
       FEEDS_DIR: /app/feeds
@@ -129,19 +162,27 @@ services:
       dockerfile: services/worker_enrichment/Dockerfile
     restart: unless-stopped
     depends_on:
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
     environment:
-      REDIS_URL: redis://:${REDIS_PASSWORD:-change_me_strong_redis_password}@redis:6379/0
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-phishguard}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in environment}@postgres:5432/${POSTGRES_DB:-phishguard}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in environment}@redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY must be set in environment}
+      API_KEY_PEPPER: ${API_KEY_PEPPER:?API_KEY_PEPPER must be set in environment}
       SANDBOX_URL: http://sandbox:8090
-      SANDBOX_INTERNAL_TOKEN: ${SANDBOX_INTERNAL_TOKEN:-dev-only-sandbox-token}
+      SANDBOX_INTERNAL_TOKEN: ${SANDBOX_INTERNAL_TOKEN:?SANDBOX_INTERNAL_TOKEN must be set in environment}
+      MODEL_ARTIFACTS_DIR: /app/artifacts
+      FEEDS_DIR: /app/feeds
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,nodev,size=64m
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 128
-    mem_limit: 512m
+    mem_limit: 1024m
     cpus: 1.0
     dns:
       - 1.1.1.1
@@ -202,6 +243,9 @@ networks:
     driver: bridge
     internal: true
   sandbox_bridge_net:
+    driver: bridge
+    internal: true
+  sandbox_proxy_net:
     driver: bridge
     internal: true
   enrichment_egress_net:

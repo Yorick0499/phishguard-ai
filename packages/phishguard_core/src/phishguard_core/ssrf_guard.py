@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 ALLOWED_SCHEMES: frozenset[str] = frozenset({"http", "https"})
+ALLOWED_EGRESS_PORTS: frozenset[int] = frozenset({80, 443})
 MAX_URL_LENGTH: int = 2048
 MAX_REDIRECT_HOPS: int = 5
 
@@ -152,8 +153,10 @@ def _decode_obfuscated_ip(hostname: str) -> str | None:
     return None
 
 
-def validate_url_syntax(url: str) -> tuple[str, str, int]:
-    """Validate URL scheme, length, hostname syntax, and literal/obfuscated IPs before DNS."""
+def validate_url_syntax(
+    url: str, *, allowed_ports: frozenset[int] | None = None
+) -> tuple[str, str, int]:
+    """Validate URL scheme, length, hostname syntax, port policy, and literal/obfuscated IPs before DNS."""
     if not url or len(url) > MAX_URL_LENGTH:
         raise SSRFBlockedError(
             f"URL exceeds max length ({MAX_URL_LENGTH}) or is empty", "invalid_length"
@@ -185,6 +188,9 @@ def validate_url_syntax(url: str) -> tuple[str, str, int]:
     if not (1 <= port <= 65535):
         raise SSRFBlockedError(f"Invalid port: {port}", "invalid_port")
 
+    if allowed_ports is not None and port not in allowed_ports:
+        raise SSRFBlockedError(f"Disallowed destination port: {port}", "disallowed_port")
+
     # Check literal or obfuscated IP directly before DNS
     decoded_ip = _decode_obfuscated_ip(hostname)
     if decoded_ip is not None and not is_ip_public(decoded_ip):
@@ -207,9 +213,9 @@ def validate_resolved_ips(hostname: str, ips: list[str]) -> tuple[str, ...]:
     return unique_ips
 
 
-def validate_url_sync(url: str) -> ValidatedTarget:
+def validate_url_sync(url: str, *, allowed_ports: frozenset[int] | None = None) -> ValidatedTarget:
     """Synchronously validate URL syntax, resolve DNS, and pin a verified public IP."""
-    scheme, hostname, port = validate_url_syntax(url)
+    scheme, hostname, port = validate_url_syntax(url, allowed_ports=allowed_ports)
     decoded_ip = _decode_obfuscated_ip(hostname)
     if decoded_ip is not None:
         validated = validate_resolved_ips(hostname, [decoded_ip])
@@ -239,9 +245,14 @@ def validate_url_sync(url: str) -> ValidatedTarget:
     )
 
 
-async def validate_url_async(url: str, timeout: float = 4.0) -> ValidatedTarget:
-    """Asynchronously validate URL syntax, resolve DNS, and pin a verified public IP."""
-    scheme, hostname, port = validate_url_syntax(url)
+async def validate_url_async(
+    url: str,
+    timeout: float = 4.0,
+    *,
+    allowed_ports: frozenset[int] | None = None,
+) -> ValidatedTarget:
+    """Asynchronously validate URL syntax, resolve BOTH IPv4 and IPv6 in parallel, and pin a verified public IP."""
+    scheme, hostname, port = validate_url_syntax(url, allowed_ports=allowed_ports)
     decoded_ip = _decode_obfuscated_ip(hostname)
     if decoded_ip is not None:
         validated = validate_resolved_ips(hostname, [decoded_ip])
@@ -255,35 +266,34 @@ async def validate_url_async(url: str, timeout: float = 4.0) -> ValidatedTarget:
         )
 
     loop = asyncio.get_running_loop()
-    last_err: Exception | None = None
-    ips: list[str] = []
 
-    # Resolve IPv4 (AF_INET) first to avoid glibc AF_UNSPEC AAAA stalls in IPv4-only Docker bridges
-    try:
-        infos_v4 = await asyncio.wait_for(
-            loop.getaddrinfo(hostname, port, family=socket.AF_INET, type=socket.SOCK_STREAM),
+    async def _resolve_family(family: socket.AddressFamily) -> list[str]:
+        infos = await asyncio.wait_for(
+            loop.getaddrinfo(hostname, port, family=family, type=socket.SOCK_STREAM),
             timeout=timeout,
         )
-        ips.extend(str(info[4][0]) for info in infos_v4 if info[4])
-    except (TimeoutError, socket.gaierror, OSError) as exc:
-        last_err = exc
+        return [str(info[4][0]) for info in infos if info[4]]
 
-    # Also check IPv6 (AF_INET6) quickly to catch IPv6-only hosts or dual-homed private IPv6
-    try:
-        infos_v6 = await asyncio.wait_for(
-            loop.getaddrinfo(hostname, port, family=socket.AF_INET6, type=socket.SOCK_STREAM),
-            timeout=0.15 if ips else timeout,
-        )
-        ips.extend(str(info[4][0]) for info in infos_v6 if info[4])
-    except (TimeoutError, socket.gaierror, OSError) as exc:
-        if not ips:
-            last_err = exc
+    # Query IPv4 and IPv6 concurrently with identical timeout so dual-homed private AAAA cannot slip through
+    res_v4, res_v6 = await asyncio.gather(
+        _resolve_family(socket.AF_INET),
+        _resolve_family(socket.AF_INET6),
+        return_exceptions=True,
+    )
+
+    ips: list[str] = []
+    last_err: BaseException | None = None
+    for res in (res_v4, res_v6):
+        if isinstance(res, list):
+            ips.extend(res)
+        elif isinstance(res, BaseException):
+            last_err = res
 
     if not ips:
         err_msg = (str(last_err) or type(last_err).__name__) if last_err else "unknown"
         raise SSRFBlockedError(
             f"Async DNS resolution failed for {hostname}: {err_msg}", "dns_error"
-        ) from last_err
+        ) from (last_err if isinstance(last_err, Exception) else None)
 
     validated = validate_resolved_ips(hostname, ips)
     return ValidatedTarget(

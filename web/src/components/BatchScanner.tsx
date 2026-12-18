@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, FileSpreadsheet, Loader2, Upload } from "lucide-react";
-import { apiFetch, apiUrl } from "@/lib/api";
+import { Download, FileSpreadsheet, Loader2, Lock, Upload } from "lucide-react";
+import { apiFetch, apiFetchBlob } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import type { BatchJobResponse, SensitivityProfile } from "@/lib/types";
 
-export function BatchScanner() {
+export function BatchScanner({ onRequireAuth }: { onRequireAuth?: () => void }) {
+  const { isAuthenticated, authHeaders } = useAuth();
   const [file, setFile] = useState<File | null>(null);
   const [profile, setProfile] = useState<SensitivityProfile>("balanced");
   const [job, setJob] = useState<BatchJobResponse | null>(null);
@@ -13,7 +15,7 @@ export function BatchScanner() {
   const [error, setError] = useState<string | null>(null);
 
   const handleUpload = async () => {
-    if (!file) return;
+    if (!file || !isAuthenticated) return;
     setUploading(true);
     setError(null);
     try {
@@ -21,9 +23,12 @@ export function BatchScanner() {
       fd.append("file", file);
       const created = await apiFetch<{ job_id: string }>(`/api/v1/batch?profile=${profile}`, {
         method: "POST",
+        headers: authHeaders,
         body: fd,
       });
-      const detail = await apiFetch<BatchJobResponse>(`/api/v1/batch/${created.job_id}`);
+      const detail = await apiFetch<BatchJobResponse>(`/api/v1/batch/${created.job_id}`, {
+        headers: authHeaders,
+      });
       setJob(detail);
     } catch (e) {
       setError(String(e));
@@ -33,17 +38,36 @@ export function BatchScanner() {
   };
 
   useEffect(() => {
-    if (!job || job.status === "completed") return;
+    if (!job || job.status === "completed" || job.status === "failed" || !isAuthenticated) return;
     const timer = setInterval(async () => {
       try {
-        const updated = await apiFetch<BatchJobResponse>(`/api/v1/batch/${job.job_id}`);
+        const updated = await apiFetch<BatchJobResponse>(`/api/v1/batch/${job.job_id}`, {
+          headers: authHeaders,
+        });
         setJob(updated);
       } catch {
         // Ignore transient poll error
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [job]);
+  }, [job, isAuthenticated, authHeaders]);
+
+  const exportCsv = async () => {
+    if (!job || !isAuthenticated) return;
+    try {
+      const blob = await apiFetchBlob(`/api/v1/batch/${job.job_id}/export.csv`, {
+        headers: authHeaders,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `phishguard_batch_${job.job_id.slice(0, 8)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
 
   const exportJson = () => {
     if (!job) return;
@@ -56,6 +80,27 @@ export function BatchScanner() {
     URL.revokeObjectURL(url);
   };
 
+  if (!isAuthenticated) {
+    return (
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 text-center">
+        <Lock className="mx-auto mb-2 h-6 w-6 text-cyan-400" />
+        <h2 className="text-sm font-semibold text-slate-100">Authentication Required for Batch CSV Scanning</h2>
+        <p className="mt-1 text-xs text-slate-400">
+          Batch jobs and exports are isolated per user. Sign in or enter your API key to upload and export batches.
+        </p>
+        {onRequireAuth && (
+          <button
+            type="button"
+            onClick={onRequireAuth}
+            className="mt-3 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+          >
+            Go to Auth &amp; API Keys
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5">
@@ -63,7 +108,7 @@ export function BatchScanner() {
           <FileSpreadsheet className="h-5 w-5 text-cyan-400" /> Batch CSV URL Scanner (Up to 500 URLs)
         </h2>
         <p className="mb-4 text-xs text-slate-400">
-          Upload a CSV or newline-delimited text file (first column = URL). Results are processed asynchronously with
+          Upload a CSV or newline-delimited text file (max 1 MB, first column = URL). Jobs execute durably with
           Tier 1 + local Threat Intel IOC matching.
         </p>
 
@@ -86,7 +131,7 @@ export function BatchScanner() {
           <button
             type="button"
             disabled={!file || uploading}
-            onClick={handleUpload}
+            onClick={() => void handleUpload()}
             className="inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
           >
             {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
@@ -107,12 +152,13 @@ export function BatchScanner() {
             </div>
             {job.status === "completed" && (
               <div className="flex gap-2">
-                <a
-                  href={apiUrl(`/api/v1/batch/${job.job_id}/export.csv`)}
+                <button
+                  type="button"
+                  onClick={() => void exportCsv()}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
                 >
                   <Download className="h-3.5 w-3.5" /> CSV
-                </a>
+                </button>
                 <button
                   type="button"
                   onClick={exportJson}

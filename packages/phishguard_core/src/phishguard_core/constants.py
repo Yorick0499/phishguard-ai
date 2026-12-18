@@ -99,7 +99,6 @@ FREE_HOSTING_DOMAINS: frozenset[str] = frozenset(
         "replit.dev",
         "000webhostapp.com",
         "myshopify.com",
-        "google.com",
         "forms.gle",
         "canva.site",
         "framer.website",
@@ -123,6 +122,17 @@ FREE_HOSTING_DOMAINS: frozenset[str] = frozenset(
         "b-cdn.net",
         "mybluehost.me",
         "hostingersite.com",
+    }
+)
+
+# Specific shared-hosting hostnames under major apex domains (never exclude apex google.com!)
+SHARED_HOSTING_HOSTS: frozenset[str] = frozenset(
+    {
+        "sites.google.com",
+        "docs.google.com",
+        "drive.google.com",
+        "forms.google.com",
+        "storage.googleapis.com",
     }
 )
 

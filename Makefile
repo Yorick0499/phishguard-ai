@@ -1,4 +1,4 @@
-.PHONY: setup lint typecheck test sec-scan ingest prepare train eval up down clean
+.PHONY: setup lint typecheck test sec-scan ingest prepare train eval collect-layer-c train-tier2 up down clean
 
 VENV := .venv
 PY := $(VENV)/bin/python
@@ -16,13 +16,13 @@ lint:
 	@$(VENV)/bin/ruff format --check packages services ml tests
 
 typecheck:
-	@PYTHONPATH=. $(VENV)/bin/mypy packages/phishguard_core/src services/api/app services/worker_enrichment/worker services/sandbox/app
+	@PYTHONPATH=. $(VENV)/bin/mypy packages/phishguard_core/src services/api/app services/worker_enrichment/worker services/sandbox/app services/egress_proxy/app
 
 test:
 	@PYTHONPATH=. $(VENV)/bin/pytest tests
 
 sec-scan:
-	@$(VENV)/bin/bandit -q -r packages/phishguard_core/src services/api/app services/worker_enrichment/worker services/sandbox/app -c pyproject.toml -ll
+	@$(VENV)/bin/bandit -q -r packages/phishguard_core/src services/api/app services/worker_enrichment/worker services/sandbox/app services/egress_proxy/app -c pyproject.toml -ll
 	@$(VENV)/bin/ruff check --select S packages services ml
 	@PYTHONPATH=. $(VENV)/bin/pytest tests/security -q
 	@echo "Security scan passed."
@@ -39,8 +39,14 @@ train:
 eval:
 	@$(PY) ml/pipelines/evaluate.py
 
+collect-layer-c:
+	@PYTHONPATH=. $(PY) ml/pipelines/collect_enrichment_dataset.py --input-parquet ml/data/processed/oot_holdout.parquet
+
+train-tier2:
+	@PYTHONPATH=. $(PY) ml/pipelines/train_tier2_real.py
+
 up:
-	@for svc in worker api sandbox web; do docker compose --env-file .env -f infra/docker-compose.yml build $$svc; done
+	@for svc in worker api sandbox-egress-proxy sandbox web; do docker compose --env-file .env -f infra/docker-compose.yml build $$svc; done
 	@docker compose --env-file .env -f infra/docker-compose.yml up -d
 
 down:

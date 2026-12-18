@@ -15,8 +15,9 @@
 ## 2. Production Tier 1 Latency (CPU, SHA-256 Verified Zero-Pickle Stack)
 - **p50:** `24.79 ms` | **p95:** `34.08 ms` | **mean:** `25.1 ms`
 
-## 3. Tier 2 Deep Fusion (Layer A + B + C with Native NaN Handling)
-- Validation metrics: `{"roc_auc": 0.99918, "pr_auc": 0.99916, "f1": 0.9849, "precision": 0.98472, "recall": 0.98509, "recall_at_fpr_0_5pct": 0.96449, "recall_at_fpr_1_0pct": 0.9781, "brier": 0.01088, "ece": 0.00192}`
+## 3. Tier 2 Live Enrichment Layer (Deterministic Evidence Adjustment)
+- **Methodological note:** A prior synthetic label-conditioned Tier 2 GBDT experiment (`val ROC-AUC 0.9992`) was decommissioned and removed from production because its synthetic Layer C features were generated conditionally on `y`.
+- Production Tier 2 combines the **calibrated Tier 1 stack** with deterministic, auditable log-odds adjustments from verified live DNS/RDAP/TLS/Tranco/Sandbox signals and deterministic IOC feed overrides (`OpenPhish`/`URLhaus`). An ML Tier 2 fusion model will only be reported after clean evaluation on real, timestamp-aligned Layer C records across disjoint temporal windows.
 
 ## 4. Slice Evaluation (Test & Out-of-Time)
 ### Test Slices
