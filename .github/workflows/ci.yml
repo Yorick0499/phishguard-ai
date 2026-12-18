@@ -37,7 +37,6 @@ jobs:
 
   frontend-check:
     runs-on: ubuntu-latest
-    if: hashFiles('web/package.json') != ''
     defaults:
       run:
         working-directory: web
