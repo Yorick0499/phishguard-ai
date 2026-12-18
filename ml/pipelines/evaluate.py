@@ -246,15 +246,24 @@ def run_evaluation() -> None:
             f"{o['roc_auc']:.4f} | {o['pr_auc']:.4f} | {o['f1']:.4f} | {t['brier']:.4f} | {t['ece']:.4f} |"
         )
 
+    stats_path = DATA_DIR / "dataset_stats.json"
+    dataset_stats = (
+        json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.is_file() else {}
+    )
+
     lines += [
         "",
-        "## 2. Production Tier 1 Latency (CPU, SHA-256 Verified Zero-Pickle Stack)",
+        "## 2. Dataset Provenance & Split Integrity",
+        f"- Dataset stats: `{json.dumps(dataset_stats)}`",
+        "",
+        "## 3. Production Tier 1 Latency (CPU, SHA-256 Verified Zero-Pickle Stack)",
         f"- **p50:** `{latency['p50_ms']} ms` | **p95:** `{latency['p95_ms']} ms` | **mean:** `{latency['mean_ms']} ms`",
         "",
-        "## 3. Tier 2 Deep Fusion (Layer A + B + C with Native NaN Handling)",
-        f"- Validation metrics: `{json.dumps(bench_raw.get('tier2_deep_fusion_val', {}))}`",
+        "## 4. Tier 2 Live Enrichment Layer (Evidence Adjustment)",
+        "- Production Tier 2 applies deterministic, bounded log-odds evidence adjustments (Tranco, RDAP age, pinned TLS, Sandbox DOM/redirects) plus deterministic IOC overrides (`OpenPhish`/`URLhaus`) on top of the calibrated Tier 1 stack.",
+        "- Synthetic label-conditioned Tier 2 ML training has been permanently removed; an ML Tier 2 fusion model will only be benchmarked once real, timestamp-aligned Layer C enrichment records are collected across disjoint temporal windows.",
         "",
-        "## 4. Slice Evaluation (Test & Out-of-Time)",
+        "## 5. Slice Evaluation (Test & Out-of-Time)",
         "### Test Slices",
         "```json",
         json.dumps(test_slices, indent=2),

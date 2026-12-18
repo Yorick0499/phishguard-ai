@@ -9,14 +9,20 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from services.api.app.config import get_settings
 from services.api.app.database import init_db
+from services.api.app.enrichment import close_redis_clients
 from services.api.app.routers import init_services, router
+from services.api.app.security import rate_limiter
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     await init_db()
     init_services()
-    yield
+    try:
+        yield
+    finally:
+        await close_redis_clients()
+        await rate_limiter.close()
 
 
 def create_app() -> FastAPI:

@@ -76,11 +76,25 @@ class Tier1Prediction:
     shap_top: list[ShapContribution]
 
 
-class PhishGuardMLEngine:
-    """Thread-safe zero-pickle production ML engine (Tier 1 Fast + Tier 2 Deep + TreeSHAP)."""
+REQUIRED_TIER1_ARTIFACTS: tuple[str, ...] = (
+    "prod_config.json",
+    "tier1_calibrator.json",
+    "layer_a_lgb.txt",
+    "layer_a_xgb.ubj",
+    "layer_a_catboost.cbm",
+    "char_ngram_linear.json",
+    "char_ngram_linear.npz",
+    "char_cnn_bigru_int8.onnx",
+    "char_cnn_bigru_meta.json",
+)
 
-    def __init__(self, artifacts_dir: Path) -> None:
+
+class PhishGuardMLEngine:
+    """Thread-safe zero-pickle production ML engine (Tier 1 Fast + Tier 2 Evidence + TreeSHAP)."""
+
+    def __init__(self, artifacts_dir: Path, *, fail_closed: bool = False) -> None:
         self.artifacts_dir = artifacts_dir
+        self.fail_closed = fail_closed
         self.mode: str = "uninitialized"
         self.model_version: str = "0.0.0"
         self._cfg: dict[str, Any] = {}
@@ -89,7 +103,6 @@ class PhishGuardMLEngine:
         self._xgb: Any = None
         self._cb: Any = None
         self._ort: Any = None
-        self._tier2_lgb: Any = None
         self._lin_vocab: dict[str, int] = {}
         self._lin_idf: np.ndarray = np.empty(0, dtype=np.float32)
         self._lin_coef: np.ndarray = np.empty(0, dtype=np.float32)
@@ -102,6 +115,11 @@ class PhishGuardMLEngine:
     def _load(self) -> None:
         manifest = self.artifacts_dir / "manifest.sha256.json"
         if not manifest.is_file():
+            if self.fail_closed:
+                raise RuntimeError(
+                    f"Fail-closed: model artifact manifest missing at {manifest}. "
+                    "Refusing to start in heuristic fallback mode."
+                )
             logger.warning(
                 "Model artifacts not found at %s; using deterministic heuristic fallback.",
                 self.artifacts_dir,
@@ -109,8 +127,8 @@ class PhishGuardMLEngine:
             self.mode = "heuristic_fallback"
             return
 
-        # Mandatory cryptographic integrity check before loading ANY model file
-        verify_manifest(self.artifacts_dir)
+        # Mandatory cryptographic integrity & completeness check before loading ANY model file
+        verify_manifest(self.artifacts_dir, required_files=REQUIRED_TIER1_ARTIFACTS)
 
         import lightgbm as lgb
         import onnxruntime as ort
@@ -157,12 +175,8 @@ class PhishGuardMLEngine:
             providers=["CPUExecutionProvider"],
         )
 
-        t2_path = self.artifacts_dir / "tier2_fusion_lgb.txt"
-        if t2_path.is_file():
-            self._tier2_lgb = lgb.Booster(model_file=str(t2_path))
-
         self.mode = "production_verified"
-        logger.info("Loaded SHA-256 verified zero-pickle models v%s", self.model_version)
+        logger.info("Loaded SHA-256 verified zero-pickle Tier 1 models v%s", self.model_version)
 
     def _calibrate(self, raw_prob: float) -> float:
         method = self._cal_data.get("method")
@@ -324,13 +338,17 @@ class PhishGuardMLEngine:
         enrichment: EnrichmentBundle,
         total_latency_ms: float,
     ) -> tuple[float, ModelBreakdown]:
-        """Fuse Tier 1 calibrated score with Layer C live enrichment (native NaN handling)."""
-        # Hard deterministic IOC Threat Intel override
+        """Combine calibrated Tier 1 probability with deterministic, auditable Layer C evidence.
+
+        NOTE: Label-conditioned synthetic Tier 2 ML (audit F-01) has been decommissioned.
+        Adjustments are applied in bounded log-odds space strictly from verified live signals;
+        missing or errored enrichment probes contribute 0.0 (graceful degradation).
+        """
         ti = enrichment.threat_intel
         if ti.in_openphish or ti.in_urlhaus:
             score = max(tier1.probability, 0.995)
             return round(score, 5), ModelBreakdown(
-                tier="tier2_deep_ioc",
+                tier="tier2_ioc_override",
                 gbdt_prob=tier1.breakdown.gbdt_prob,
                 linear_prob=tier1.breakdown.linear_prob,
                 deep_prob=tier1.breakdown.deep_prob,
@@ -338,71 +356,44 @@ class PhishGuardMLEngine:
                 latency_ms=round(total_latency_ms, 2),
             )
 
-        if self._tier2_lgb is not None:
-            rdap = enrichment.rdap
-            tls = enrichment.tls
-            dns = enrichment.dns
-            sb = enrichment.sandbox
-            log_tranco = (
-                math.log10(ti.tranco_rank)
-                if (
-                    ti.tranco_rank is not None
-                    and ti.tranco_rank > 0
-                    and not ti.tranco_excluded_shared_host
-                )
-                else np.nan
-            )
-            vec = np.array(
-                [
-                    [
-                        tier1.probability,
-                        float(rdap.domain_age_days) if rdap.domain_age_days is not None else np.nan,
-                        float(tls.cert_age_days) if tls.cert_age_days is not None else np.nan,
-                        (1.0 if tls.valid else 0.0) if tls.valid is not None else np.nan,
-                        (1.0 if dns.has_spf else 0.0) if dns.error is None else np.nan,
-                        (1.0 if dns.has_dmarc else 0.0) if dns.error is None else np.nan,
-                        (1.0 if dns.has_mx else 0.0) if dns.error is None else np.nan,
-                        log_tranco,
-                        0.0,
-                        (1.0 if sb.has_password_input else 0.0) if (sb and sb.executed) else np.nan,
-                        (1.0 if sb.external_form_action else 0.0)
-                        if (sb and sb.executed)
-                        else np.nan,
-                        (1.0 if sb.title_domain_mismatch else 0.0)
-                        if (sb and sb.executed)
-                        else np.nan,
-                        float(sb.redirect_count) if (sb and sb.executed) else np.nan,
-                    ]
-                ],
-                dtype=np.float32,
-            )
-            prob = float(self._tier2_lgb.predict(vec)[0])
-            # Blend carefully so single noisy live signal doesn't override extreme Tier 1 certainty unless strong
-            final_p = 0.65 * prob + 0.35 * tier1.probability
-        else:
-            # Lightweight graceful adjustment if tier2 artifact isn't loaded
-            final_p = tier1.probability
-            if (
-                ti.tranco_rank is not None
-                and ti.tranco_rank <= 10_000
-                and not ti.tranco_excluded_shared_host
-            ):
-                final_p *= 0.35
-            if (
-                enrichment.rdap.domain_age_days is not None
-                and enrichment.rdap.domain_age_days <= 14
-            ):
-                final_p = min(0.99, final_p + 0.25)
-            if (
-                enrichment.sandbox
-                and enrichment.sandbox.executed
-                and enrichment.sandbox.external_form_action
-            ):
-                final_p = min(0.99, final_p + 0.35)
+        base_p = min(max(tier1.probability, 1e-4), 1.0 - 1e-4)
+        logit = math.log(base_p / (1.0 - base_p))
 
+        # 1. Verified Tranco popularity (never applied to shared hosting / shorteners)
+        if ti.tranco_rank is not None and ti.tranco_rank > 0 and not ti.tranco_excluded_shared_host:
+            if ti.tranco_rank <= 10_000:
+                logit -= 1.4
+            elif ti.tranco_rank <= 100_000:
+                logit -= 0.6
+
+        # 2. RDAP domain age (only when RDAP succeeded)
+        rdap = enrichment.rdap
+        if rdap.error is None and rdap.domain_age_days is not None:
+            if rdap.domain_age_days <= 7:
+                logit += 1.2
+            elif rdap.domain_age_days <= 30:
+                logit += 0.6
+
+        # 3. IP-pinned TLS validation (only explicit invalid cert penalizes)
+        tls = enrichment.tls
+        if tls.valid is False:
+            logit += 1.0
+
+        # 4. Isolated Sandbox behavioral evidence (only when sandbox executed cleanly)
+        sb = enrichment.sandbox
+        if sb is not None and sb.executed:
+            if sb.has_password_input and sb.external_form_action:
+                logit += 2.2
+            if sb.title_domain_mismatch:
+                logit += 1.3
+            if sb.redirect_count >= 3:
+                logit += 0.4
+
+        logit = min(max(logit, -10.0), 10.0)
+        final_p = 1.0 / (1.0 + math.exp(-logit))
         final_p = min(max(final_p, 0.001), 0.999)
         return round(final_p, 5), ModelBreakdown(
-            tier="tier2_deep",
+            tier="tier2_evidence",
             gbdt_prob=tier1.breakdown.gbdt_prob,
             linear_prob=tier1.breakdown.linear_prob,
             deep_prob=tier1.breakdown.deep_prob,

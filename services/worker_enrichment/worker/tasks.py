@@ -1,26 +1,55 @@
-"""ARQ async enrichment worker for background DNS/RDAP/TLS/Sandbox jobs and Redis caching."""
+"""ARQ async enrichment & durable batch worker (DNS/RDAP/TLS/Sandbox + BatchJob execution)."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from typing import ClassVar
+from typing import Any, ClassVar
 from urllib.parse import urlparse
 
 from arq.connections import RedisSettings
+from services.api.app.batch_runner import process_batch_job_by_id
 from services.api.app.config import get_settings
 from services.api.app.enrichment import (
+    LocalThreatIntelStore,
     call_sandbox,
+    close_redis_clients,
     enrich_dns,
     enrich_rdap,
     enrich_tls,
     get_cached_or_compute,
     validate_for_live_enrichment,
 )
+from services.api.app.ml_engine import PhishGuardMLEngine
 
 from phishguard_core import canonicalize_url
 
 logger = logging.getLogger(__name__)
+
+
+async def startup(ctx: dict[str, Any]) -> None:
+    """Initialize verified ML engine and Threat Intel store once per worker process."""
+    settings = get_settings()
+    ctx["ml_engine"] = PhishGuardMLEngine(
+        settings.model_artifacts_dir,
+        fail_closed=settings.is_production and not settings.allow_heuristic_fallback,
+    )
+    ctx["ti_store"] = LocalThreatIntelStore(settings.feeds_dir)
+    logger.info("ARQ worker initialized (ml_mode=%s)", ctx["ml_engine"].mode)
+
+
+async def shutdown(_ctx: dict[str, Any]) -> None:
+    await close_redis_clients()
+
+
+async def run_batch_job(ctx: dict[str, Any], job_id: str) -> dict[str, str]:
+    """Execute a persisted BatchJob durably inside the ARQ worker."""
+    await process_batch_job_by_id(
+        job_id,
+        engine=ctx.get("ml_engine"),
+        ti_store=ctx.get("ti_store"),
+    )
+    return {"job_id": job_id, "status": "processed"}
 
 
 async def enrich_url_job(
@@ -76,7 +105,10 @@ def _parse_redis_settings() -> RedisSettings:
 
 
 class WorkerSettings:
-    functions: ClassVar[list[object]] = [enrich_url_job]
+    functions: ClassVar[list[object]] = [enrich_url_job, run_batch_job]
+    on_startup = startup
+    on_shutdown = shutdown
     redis_settings = _parse_redis_settings()
     max_jobs = 16
-    job_timeout = 15
+    job_timeout = 180
+    max_tries = 3

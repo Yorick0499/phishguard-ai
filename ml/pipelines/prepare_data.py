@@ -107,6 +107,27 @@ def _extract_batch(items: list[tuple[str, int, str]], workers: int = 10) -> list
     return out
 
 
+def _split_hard_negatives_by_domain(hn_path: Path) -> tuple[list[str], list[str]]:
+    """Split hard_negatives.txt strictly by registered_domain (zero domain overlap between train and OOT)."""
+    if not hn_path.is_file():
+        return [], []
+    by_dom: dict[str, list[str]] = defaultdict(list)
+    for line in hn_path.read_text(encoding="utf-8").splitlines():
+        u = line.strip()
+        if not u:
+            continue
+        dom = canonicalize_url(u).registered_domain.lower()
+        if dom:
+            by_dom[dom].append(u)
+    doms = sorted(by_dom.keys())
+    rng = random.Random(SEED)
+    rng.shuffle(doms)
+    split_idx = len(doms) // 2
+    train_urls = [u for d in doms[:split_idx] for u in by_dom[d]]
+    oot_urls = [u for d in doms[split_idx:] for u in by_dom[d]]
+    return train_urls, oot_urls
+
+
 def _load_historical_pool() -> list[tuple[str, int, str]]:
     rng = random.Random(SEED)
     records: list[tuple[str, int, str]] = []
@@ -160,14 +181,10 @@ def _load_historical_pool() -> list[tuple[str, int, str]]:
             prefix = "www." if idx % 3 == 0 else ""
             records.append((f"https://{prefix}{d}{path}", 0, "tranco_train_pool"))
 
-    # Add half of hard negatives into train/val/test pool (other half strictly in OOT holdout)
-    hn_path = FEEDS_DIR / "hard_negatives.txt"
-    if hn_path.is_file():
-        hn_urls = [u.strip() for u in hn_path.read_text(encoding="utf-8").splitlines() if u.strip()]
-        rng.shuffle(hn_urls)
-        split_idx = len(hn_urls) // 2
-        for u in hn_urls[:split_idx]:
-            records.append((u, 0, "hard_negative_train"))
+    # Add half of hard negatives (domain-grouped) into train/val/test pool
+    hn_train, _ = _split_hard_negatives_by_domain(FEEDS_DIR / "hard_negatives.txt")
+    for u in hn_train:
+        records.append((u, 0, "hard_negative_train"))
 
     return records
 
@@ -203,14 +220,10 @@ def _load_oot_pool(existing_domains: set[str]) -> list[tuple[str, int, str]]:
             prefix = "www." if idx % 3 == 0 else ""
             oot.append((f"https://{prefix}{d}{path}", 0, "tranco_oot"))
 
-    # Second half of Hard Negatives strictly reserved for OOT evaluation
-    hn_path = FEEDS_DIR / "hard_negatives.txt"
-    if hn_path.is_file():
-        hn_urls = [u.strip() for u in hn_path.read_text(encoding="utf-8").splitlines() if u.strip()]
-        rng.shuffle(hn_urls)
-        split_idx = len(hn_urls) // 2
-        for u in hn_urls[split_idx:]:
-            oot.append((u, 0, "hard_negative_oot"))
+    # Second half of Hard Negatives (strictly domain-disjoint) reserved for OOT evaluation
+    _, hn_oot = _split_hard_negatives_by_domain(FEEDS_DIR / "hard_negatives.txt")
+    for u in hn_oot:
+        oot.append((u, 0, "hard_negative_oot"))
 
     return oot
 
@@ -305,14 +318,11 @@ def prepare_all() -> None:
     oot_raw = _load_oot_pool(all_hist_doms)
     oot_extracted = _extract_batch(oot_raw)
     oot_clean = _dedup_and_cap(oot_extracted, max_per_domain=15)
-    # Enforce ZERO domain overlap with historical train/val/test (except explicit hard_negative_oot if any)
-    oot_disjoint = [
-        r
-        for r in oot_clean
-        if (str(r["registered_domain"]) not in all_hist_doms)
-        or (r["source"] == "hard_negative_oot")
-    ]
+    # Enforce STRICT ZERO domain overlap with historical train/val/test across ALL sources (including hard negatives)
+    oot_disjoint = [r for r in oot_clean if str(r["registered_domain"]) not in all_hist_doms]
     oot_df = pl.DataFrame(oot_disjoint) if oot_disjoint else test_df.head(0)
+    oot_doms = set(oot_df["registered_domain"].to_list()) if len(oot_df) else set()
+    assert len(oot_doms & all_hist_doms) == 0, "LEAKAGE: OOT shares domains with train/val/test!"
 
     train_df.write_parquet(OUT_DIR / "train.parquet")
     val_df.write_parquet(OUT_DIR / "val.parquet")
@@ -331,6 +341,7 @@ def prepare_all() -> None:
         "oot_pos_rate": round(float(oot_df["label"].mean()), 4) if len(oot_df) else 0.0,
         "domain_overlap_train_test": len(train_doms & test_doms),
         "domain_overlap_train_val": len(train_doms & val_doms),
+        "domain_overlap_hist_oot": len(oot_doms & all_hist_doms),
     }
     (OUT_DIR / "dataset_stats.json").write_text(json.dumps(stats, indent=2), encoding="utf-8")
     print("Dataset stats:", json.dumps(stats))

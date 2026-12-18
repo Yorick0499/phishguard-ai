@@ -18,15 +18,20 @@ jobs:
         run: |
           python -m pip install -q --upgrade pip
           pip install -q -e packages/phishguard_core
-          pip install -q pytest pytest-asyncio ruff mypy bandit httpx pydantic
+          pip install -q -r requirements-dev.txt
+          pip install -q -r services/api/requirements.txt
       - name: Lint & Format
         run: |
           ruff check packages services ml tests
           ruff format --check packages services ml tests
-      - name: Security SAST (Bandit)
-        run: bandit -q -r packages/phishguard_core/src services -c pyproject.toml
-      - name: Unit & Security Tests
-        run: pytest tests/unit tests/security -q
+      - name: Typecheck (mypy)
+        run: PYTHONPATH=. mypy packages/phishguard_core/src services/api/app services/worker_enrichment/worker services/sandbox/app services/egress_proxy/app
+      - name: Security SAST (Bandit & Ruff S)
+        run: |
+          bandit -q -r packages/phishguard_core/src services/api/app services/worker_enrichment/worker services/sandbox/app services/egress_proxy/app -c pyproject.toml -ll
+          ruff check --select S packages services ml
+      - name: Full Test Suite (Unit, Security, Integration)
+        run: PYTHONPATH=. pytest tests -q
 
   frontend-check:
     runs-on: ubuntu-latest
@@ -40,5 +45,7 @@ jobs:
         with:
           node-version: "24"
       - run: npm ci --silent
+      - run: npm audit --audit-level=high --omit=dev
       - run: npm run lint
+      - run: npx tsc --noEmit
       - run: npm run build

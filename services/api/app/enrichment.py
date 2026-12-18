@@ -1,4 +1,4 @@
-"""Layer C Live Enrichment: SSRF-guarded DNS, RDAP, IP-pinned TLS, Threat Intel, and Sandbox client."""
+"""Layer C Live Enrichment: SSRF-guarded DNS, IP-pinned RDAP, IP-pinned TLS, Threat Intel, Sandbox client & shared Redis pool."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
@@ -27,9 +28,40 @@ from phishguard_core import (
     ValidatedTarget,
     validate_url_async,
 )
-from phishguard_core.constants import SHARED_HOSTING_TRANCO_EXCLUDE
+from phishguard_core.constants import SHARED_HOSTING_HOSTS, SHARED_HOSTING_TRANCO_EXCLUDE
 
 logger = logging.getLogger(__name__)
+
+MAX_RDAP_BYTES = 524_288  # 512 KiB strict cap on RDAP responses
+MAX_RDAP_REDIRECTS = 3
+_RDAP_ALLOWED_PORTS: frozenset[int] = frozenset({443})
+
+# Shared async Redis client pool (avoid per-request connection pool churn/leaks)
+_redis_clients: dict[str, Any] = {}
+
+
+def get_redis_client(redis_url: str) -> Any:
+    """Return a shared redis.asyncio client for redis_url (reusing connection pool)."""
+    client = _redis_clients.get(redis_url)
+    if client is None:
+        import redis.asyncio as aioredis
+
+        client = aioredis.from_url(
+            redis_url,
+            socket_connect_timeout=0.3,
+            socket_timeout=0.4,
+            max_connections=32,
+        )
+        _redis_clients[redis_url] = client
+    return client
+
+
+async def close_redis_clients() -> None:
+    """Close all shared Redis pools cleanly on app shutdown."""
+    for client in list(_redis_clients.values()):
+        with contextlib.suppress(Exception):
+            await client.aclose()
+    _redis_clients.clear()
 
 
 class LocalThreatIntelStore:
@@ -72,7 +104,7 @@ class LocalThreatIntelStore:
         host = canonical.hostname_ascii.lower()
         c_lower = canonical.canonical_url.lower()
 
-        excluded = reg in SHARED_HOSTING_TRANCO_EXCLUDE
+        excluded = (reg in SHARED_HOSTING_TRANCO_EXCLUDE) or (host in SHARED_HOSTING_HOSTS)
         rank = None if excluded else self.tranco_rank.get(reg)
         in_op = (c_lower in self.openphish_urls) or (host in self.openphish_hosts and not excluded)
         in_uh = (c_lower in self.urlhaus_urls) or (host in self.urlhaus_hosts and not excluded)
@@ -93,7 +125,7 @@ class LocalThreatIntelStore:
 async def enrich_dns(
     target: ValidatedTarget, registered_domain: str, timeout: float = 1.5
 ) -> DnsEnrichment:
-    """Query DNS A/AAAA/MX/NS/SPF/DMARC with strict timeout."""
+    """Query DNS A/AAAA/MX/NS/SPF/DMARC with strict timeout and explicit failure tracking."""
     result = DnsEnrichment(
         resolved_ips=list(target.resolved_ips),
         has_a=any(":" not in ip for ip in target.resolved_ips),
@@ -101,11 +133,14 @@ async def enrich_dns(
     )
     try:
         import dns.asyncresolver
+        import dns.resolver
 
         resolver = dns.asyncresolver.Resolver()
         resolver.lifetime = timeout
+        had_transient_failure = False
 
         async def _q(name: str, rtype: str) -> list[str]:
+            nonlocal had_transient_failure
             try:
                 ans = await asyncio.wait_for(resolver.resolve(name, rtype), timeout=timeout)
                 if ans.rrset is not None:
@@ -113,7 +148,10 @@ async def enrich_dns(
                     if result.min_ttl is None or ttl < result.min_ttl:
                         result.min_ttl = ttl
                 return [r.to_text() for r in ans]
+            except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+                return []
             except Exception:
+                had_transient_failure = True
                 return []
 
         mx, ns, txt, dmarc = await asyncio.gather(
@@ -126,24 +164,84 @@ async def enrich_dns(
         result.has_ns = len(ns) > 0
         result.has_spf = any("v=spf1" in t.lower() for t in txt)
         result.has_dmarc = any("v=dmarc1" in t.lower() for t in dmarc)
+        if had_transient_failure:
+            result.error = "partial_dns_timeout"
     except Exception as exc:
-        result.error = str(exc)[:160]
+        result.error = f"dns_error:{type(exc).__name__}"
     return result
 
 
+async def fetch_rdap_json_ssrf_safe(
+    initial_url: str,
+    timeout: float = 1.8,
+    *,
+    validator: Callable[[str], Awaitable[ValidatedTarget]] | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Fetch RDAP JSON enforcing SSRF validation + IP pinning on EVERY redirect hop and a 512 KB cap."""
+    current_url = initial_url
+    val_fn = validator or (
+        lambda u: validate_url_async(u, timeout=timeout, allowed_ports=_RDAP_ALLOWED_PORTS)
+    )
+
+    async with httpx.AsyncClient(
+        timeout=timeout, follow_redirects=False, transport=transport
+    ) as client:
+        for _hop in range(MAX_RDAP_REDIRECTS + 1):
+            validated = await val_fn(current_url)
+            if validated.scheme != "https":
+                raise SSRFBlockedError("RDAP requires HTTPS scheme", "disallowed_scheme")
+
+            parsed = urlsplit(current_url)
+            path_q = parsed.path or "/"
+            if parsed.query:
+                path_q = f"{path_q}?{parsed.query}"
+
+            ip_host = (
+                f"[{validated.pinned_ip}]" if ":" in validated.pinned_ip else validated.pinned_ip
+            )
+            pinned_url = f"https://{ip_host}:{validated.port}{path_q}"
+            headers = {
+                "Host": validated.hostname,
+                "Accept": "application/rdap+json",
+            }
+            async with client.stream(
+                "GET",
+                pinned_url,
+                headers=headers,
+                extensions={"sni_hostname": validated.hostname},
+            ) as resp:
+                if resp.status_code in (301, 302, 303, 307, 308):
+                    loc = resp.headers.get("location", "").strip()
+                    if not loc:
+                        return resp.status_code, {}
+                    current_url = urljoin(current_url, loc)
+                    continue
+                if resp.status_code != 200:
+                    return resp.status_code, {}
+
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in resp.aiter_bytes(16_384):
+                    total += len(chunk)
+                    if total > MAX_RDAP_BYTES:
+                        raise ValueError("rdap_response_too_large")
+                    chunks.append(chunk)
+                data = json.loads(b"".join(chunks).decode("utf-8"))
+                return 200, data if isinstance(data, dict) else {}
+
+    raise ValueError("rdap_too_many_redirects")
+
+
 async def enrich_rdap(registered_domain: str, timeout: float = 1.8) -> RdapEnrichment:
-    """Query public RDAP bootstrap (rdap.org) for domain age & registrar."""
+    """Query public RDAP bootstrap (rdap.org) with per-hop SSRF + IP-pinning defense."""
     if not registered_domain or "." not in registered_domain:
         return RdapEnrichment(error="not_a_domain")
     url = f"https://rdap.org/domain/{registered_domain}"
     try:
-        async with httpx.AsyncClient(
-            timeout=timeout, follow_redirects=True, max_redirects=3
-        ) as client:
-            resp = await client.get(url, headers={"Accept": "application/rdap+json"})
-            if resp.status_code != 200:
-                return RdapEnrichment(error=f"rdap_http_{resp.status_code}")
-            data = resp.json()
+        status_code, data = await fetch_rdap_json_ssrf_safe(url, timeout=timeout)
+        if status_code != 200:
+            return RdapEnrichment(error=f"rdap_http_{status_code}")
 
         created_dt: datetime | None = None
         expires_dt: datetime | None = None
@@ -184,8 +282,10 @@ async def enrich_rdap(registered_domain: str, timeout: float = 1.8) -> RdapEnric
             registrar=registrar,
             created_at=created_dt.isoformat() if created_dt else None,
         )
+    except SSRFBlockedError as exc:
+        return RdapEnrichment(error=f"rdap_ssrf_blocked:{exc.reason}")
     except Exception as exc:
-        return RdapEnrichment(error=str(exc)[:160])
+        return RdapEnrichment(error=f"rdap_error:{type(exc).__name__}")
 
 
 def _tls_handshake_sync(pinned_ip: str, hostname: str, port: int, timeout: float) -> TlsEnrichment:
@@ -238,7 +338,7 @@ def _tls_handshake_sync(pinned_ip: str, hostname: str, port: int, timeout: float
     except ssl.SSLCertVerificationError as exc:
         return TlsEnrichment(valid=False, error=f"cert_invalid: {exc.verify_message}"[:160])
     except Exception as exc:
-        return TlsEnrichment(valid=None, error=str(exc)[:160])
+        return TlsEnrichment(valid=None, error=f"tls_error:{type(exc).__name__}")
     finally:
         with contextlib.suppress(Exception):
             raw_sock.close()
@@ -271,7 +371,7 @@ async def call_sandbox(
                 return SandboxSummary(executed=False, error=f"sandbox_http_{resp.status_code}")
             return SandboxSummary.model_validate(resp.json())
     except Exception as exc:
-        return SandboxSummary(executed=False, error=f"sandbox_unavailable: {type(exc).__name__}")
+        return SandboxSummary(executed=False, error=f"sandbox_unavailable:{type(exc).__name__}")
 
 
 async def get_cached_or_compute(
@@ -280,19 +380,16 @@ async def get_cached_or_compute(
     ttl_seconds: int,
     coro_fn: Callable[[], Awaitable[Any]],
 ) -> dict[str, object]:
-    """Read/write JSON enrichment result in Redis with transparent fallback if Redis is down."""
+    """Read/write JSON enrichment result via shared Redis pool with transparent fallback if Redis is down."""
     try:
-        import redis.asyncio as aioredis
-
-        r = aioredis.from_url(redis_url, socket_connect_timeout=0.3, socket_timeout=0.4)
+        r = get_redis_client(redis_url)
         cached = await r.get(cache_key)
         if cached:
-            await r.aclose()
             return dict(json.loads(cached))
         val = await coro_fn()
         payload: dict[str, object] = val.model_dump() if hasattr(val, "model_dump") else dict(val)
-        await r.setex(cache_key, ttl_seconds, json.dumps(payload))
-        await r.aclose()
+        with contextlib.suppress(Exception):
+            await r.setex(cache_key, ttl_seconds, json.dumps(payload))
         return payload
     except Exception:
         val = await coro_fn()

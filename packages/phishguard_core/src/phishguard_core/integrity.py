@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 
@@ -40,23 +41,33 @@ def write_manifest(
 
 
 def verify_manifest(
-    artifacts_dir: Path, manifest_name: str = "manifest.sha256.json"
+    artifacts_dir: Path,
+    manifest_name: str = "manifest.sha256.json",
+    required_files: Sequence[str] | None = None,
 ) -> dict[str, str]:
     """Verify every file listed in manifest.sha256.json before loading any model."""
-    manifest_path = artifacts_dir / manifest_name
+    base_dir = artifacts_dir.resolve()
+    manifest_path = base_dir / manifest_name
     if not manifest_path.is_file():
         raise ArtifactIntegrityError(f"Missing artifact manifest: {manifest_path}")
 
     data = json.loads(manifest_path.read_text(encoding="utf-8"))
     entries = data.get("artifacts", {})
-    if not entries:
+    if not isinstance(entries, dict) or not entries:
         raise ArtifactIntegrityError("Manifest contains no artifacts")
+
+    if required_files is not None:
+        missing_req = [req for req in required_files if req not in entries]
+        if missing_req:
+            raise ArtifactIntegrityError(
+                f"Manifest missing required artifacts: {', '.join(missing_req)}"
+            )
 
     verified: dict[str, str] = {}
     for rel, meta in entries.items():
-        # Block path traversal in manifest entries
-        target = (artifacts_dir / rel).resolve()
-        if not str(target).startswith(str(artifacts_dir.resolve())):
+        # Block path traversal and sibling-prefix bypass using Path.is_relative_to
+        target = (base_dir / rel).resolve()
+        if not target.is_relative_to(base_dir):
             raise ArtifactIntegrityError(f"Unsafe artifact path in manifest: {rel}")
         if not target.is_file():
             raise ArtifactIntegrityError(f"Missing artifact file: {rel}")

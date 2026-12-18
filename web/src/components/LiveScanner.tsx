@@ -17,6 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import { apiFetch, apiUrl } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import type {
   DnsEnrichment,
   ModelBreakdown,
@@ -46,6 +47,7 @@ const VERDICT_BADGE: Record<ScanVerdict, { cls: string; label: string }> = {
 };
 
 export function LiveScanner() {
+  const { authHeaders, isAuthenticated } = useAuth();
   const [urlInput, setUrlInput] = useState("");
   const [profile, setProfile] = useState<SensitivityProfile>("balanced");
   const [runSandbox, setRunSandbox] = useState(true);
@@ -68,7 +70,7 @@ export function LiveScanner() {
   const [ssrfBlocked, setSsrfBlocked] = useState<string | null>(null);
   const [feedbackSent, setFeedbackSent] = useState<string | null>(null);
 
-  const esRef = useRef<EventSource | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const resetResults = () => {
     setError(null);
@@ -88,78 +90,127 @@ export function LiveScanner() {
     setFeedbackSent(null);
   };
 
-  const startScan = (targetUrl?: string) => {
+  const handleSseEvent = (eventName: string, rawData: string) => {
+    const d = JSON.parse(rawData);
+    switch (eventName) {
+      case "tier1":
+        setScore(d.score);
+        setVerdict(d.verdict);
+        setAnatomy(d.anatomy);
+        setReasons(d.reasons ?? []);
+        setShap(d.shap ?? []);
+        setBreakdown(d.breakdown);
+        setStage("Enriching DNS / RDAP / TLS / Sandbox...");
+        break;
+      case "threat_intel":
+        setTi(d);
+        break;
+      case "ssrf_blocked":
+        setSsrfBlocked(d.reason);
+        setStage("SSRF Guard blocked internal target; finalizing...");
+        break;
+      case "dns":
+        setDns(d);
+        break;
+      case "tls":
+        setTls(d);
+        break;
+      case "rdap":
+        setRdap(d);
+        break;
+      case "sandbox":
+        setSandbox(d);
+        break;
+      case "tier2_final":
+        setScanId(d.scan_id ?? null);
+        setScore(d.score);
+        setVerdict(d.verdict);
+        setReasons(d.reasons ?? []);
+        setBreakdown(d.breakdown);
+        setStage(d.persisted ? "Completed (Saved to private history)" : "Completed (Stateless preview)");
+        setScanning(false);
+        break;
+      default:
+        break;
+    }
+  };
+
+  const startScan = async (targetUrl?: string) => {
     const u = (targetUrl ?? urlInput).trim();
     if (!u) return;
     if (targetUrl) setUrlInput(targetUrl);
-    if (esRef.current) {
-      esRef.current.close();
+    if (abortRef.current) {
+      abortRef.current.abort();
     }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     resetResults();
     setScanning(true);
     setStage("Tier 1 Fast ML (<50ms)...");
 
-    const params = new URLSearchParams({
-      url: u,
-      profile,
-      run_sandbox: String(runSandbox),
-    });
-    const es = new EventSource(apiUrl(`/api/v1/scan/stream?${params.toString()}`));
-    esRef.current = es;
-
-    es.addEventListener("tier1", (ev) => {
-      const d = JSON.parse((ev as MessageEvent).data);
-      setScore(d.score);
-      setVerdict(d.verdict);
-      setAnatomy(d.anatomy);
-      setReasons(d.reasons ?? []);
-      setShap(d.shap ?? []);
-      setBreakdown(d.breakdown);
-      setStage("Enriching DNS / RDAP / TLS / Sandbox...");
-    });
-
-    es.addEventListener("threat_intel", (ev) => {
-      setTi(JSON.parse((ev as MessageEvent).data));
-    });
-
-    es.addEventListener("ssrf_blocked", (ev) => {
-      const d = JSON.parse((ev as MessageEvent).data);
-      setSsrfBlocked(d.reason);
-      setStage("SSRF Guard blocked internal target; finalizing...");
-    });
-
-    es.addEventListener("dns", (ev) => setDns(JSON.parse((ev as MessageEvent).data)));
-    es.addEventListener("tls", (ev) => setTls(JSON.parse((ev as MessageEvent).data)));
-    es.addEventListener("rdap", (ev) => setRdap(JSON.parse((ev as MessageEvent).data)));
-    es.addEventListener("sandbox", (ev) => setSandbox(JSON.parse((ev as MessageEvent).data)));
-
-    es.addEventListener("tier2_final", (ev) => {
-      const d = JSON.parse((ev as MessageEvent).data);
-      setScanId(d.scan_id);
-      setScore(d.score);
-      setVerdict(d.verdict);
-      setReasons(d.reasons ?? []);
-      setBreakdown(d.breakdown);
-      setStage("Completed (Tier 2 Deep)");
-      setScanning(false);
-      es.close();
-    });
-
-    es.onerror = () => {
-      setScanning(false);
-      if (!anatomy) {
-        setError("Connection to live scanner stream interrupted. Verify API server is running.");
+    try {
+      const resp = await fetch(apiUrl("/api/v1/scan/stream"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders,
+        },
+        body: JSON.stringify({
+          url: u,
+          deep: true,
+          run_sandbox: runSandbox,
+          sensitivity_profile: profile,
+        }),
+        signal: controller.signal,
+      });
+      if (!resp.ok || !resp.body) {
+        const msg = await resp.text();
+        throw new Error(msg || `HTTP ${resp.status}`);
       }
-      es.close();
-    };
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const blocks = buffer.split("\n\n");
+        buffer = blocks.pop() ?? "";
+        for (const block of blocks) {
+          let evName = "message";
+          const dataLines: string[] = [];
+          for (const line of block.split("\n")) {
+            if (line.startsWith("event:")) {
+              evName = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              dataLines.push(line.slice(5).trim());
+            }
+          }
+          if (dataLines.length > 0) {
+            handleSseEvent(evName, dataLines.join("\n"));
+          }
+        }
+      }
+      setScanning(false);
+    } catch (e) {
+      if ((e as Error).name === "AbortError") return;
+      setScanning(false);
+      setError(`Live scanner stream error: ${String(e)}`);
+    }
   };
 
   const sendFeedback = async (reportedLabel: "confirmed" | "false_positive" | "false_negative") => {
-    if (!scanId) return;
+    if (!scanId || !isAuthenticated) return;
     try {
       await apiFetch("/api/v1/feedback", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders,
+        },
         body: JSON.stringify({ scan_id: scanId, reported_label: reportedLabel }),
       });
       setFeedbackSent(reportedLabel);

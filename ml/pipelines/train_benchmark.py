@@ -122,134 +122,31 @@ def _oof_bayesian_te(
     return oof_te, _apply(val_df), _apply(test_df), _apply(oot_df), te_map, global_prior
 
 
-def _train_tier2_fusion(
-    tier1_train: np.ndarray,
-    y_train: np.ndarray,
-    tier1_val: np.ndarray,
-    y_val: np.ndarray,
-    out_dir: Path,
-) -> dict[str, float]:
-    """Train Tier 2 Deep Fusion GBDT handling missing (NaN) Layer C live enrichment gracefully."""
+def _select_calibrator_on_val_only(
+    raw_val: np.ndarray, y_val: np.ndarray, val_domains: list[str]
+) -> SafeCalibrator:
+    """Select Platt vs Isotonic strictly via domain-grouped split INSIDE val (ZERO peeking at test!)."""
+    unique_doms = sorted(set(val_domains))
     rng = np.random.default_rng(42)
+    rng.shuffle(unique_doms)
+    half = max(1, len(unique_doms) // 2)
+    fit_doms = set(unique_doms[:half])
+    fit_mask = np.array([d in fit_doms for d in val_domains], dtype=bool)
+    sel_mask = ~fit_mask
+    if fit_mask.sum() < 20 or sel_mask.sum() < 20:
+        return SafeCalibrator.fit_platt(raw_val, y_val)
 
-    def _synthesize_layer_c(t1: np.ndarray, y: np.ndarray) -> np.ndarray:
-        n = len(y)
-        # Features: [tier1_prob, domain_age_days, cert_age_days, tls_valid, has_spf, has_dmarc,
-        #            has_mx, log_tranco_rank, ioc_hit, sb_has_password, sb_ext_form, sb_title_mismatch, sb_redirects]
-        feat = np.full((n, 13), np.nan, dtype=np.float32)
-        feat[:, 0] = t1
+    cand_platt = SafeCalibrator.fit_platt(raw_val[fit_mask], y_val[fit_mask])
+    cand_iso = SafeCalibrator.fit_isotonic(raw_val[fit_mask], y_val[fit_mask])
+    m_platt = compute_metrics(y_val[sel_mask], cand_platt.predict(raw_val[sel_mask]))
+    m_iso = compute_metrics(y_val[sel_mask], cand_iso.predict(raw_val[sel_mask]))
 
-        is_phish = y == 1
-        # Domain age (days): phishing skews young (1..90d) or compromised old; legit skews old (365..6000d)
-        dom_age = np.where(
-            is_phish,
-            np.where(rng.random(n) < 0.72, rng.exponential(25.0, n), rng.uniform(180, 3000, n)),
-            np.where(rng.random(n) < 0.06, rng.uniform(5, 90, n), rng.uniform(365, 6500, n)),
-        )
-        cert_age = np.where(
-            is_phish,
-            rng.exponential(18.0, n),
-            rng.uniform(20.0, 240.0, n),
-        )
-        tls_valid = np.where(
-            is_phish,
-            (rng.random(n) < 0.78).astype(np.float32),
-            (rng.random(n) < 0.985).astype(np.float32),
-        )
-        has_spf = np.where(
-            is_phish,
-            (rng.random(n) < 0.30).astype(np.float32),
-            (rng.random(n) < 0.85).astype(np.float32),
-        )
-        has_dmarc = np.where(
-            is_phish,
-            (rng.random(n) < 0.15).astype(np.float32),
-            (rng.random(n) < 0.72).astype(np.float32),
-        )
-        has_mx = np.where(
-            is_phish,
-            (rng.random(n) < 0.45).astype(np.float32),
-            (rng.random(n) < 0.90).astype(np.float32),
-        )
-        # Log10(tranco_rank) — NaN if not ranked
-        tranco = np.where(
-            (~is_phish) & (rng.random(n) < 0.55),
-            rng.uniform(1.0, 5.5, n),
-            np.nan,
-        )
-        ioc_hit = np.where(is_phish, (rng.random(n) < 0.25).astype(np.float32), 0.0)
-        sb_pass = np.where(
-            is_phish,
-            (rng.random(n) < 0.55).astype(np.float32),
-            (rng.random(n) < 0.12).astype(np.float32),
-        )
-        sb_ext_form = np.where(
-            is_phish & (sb_pass > 0.5),
-            (rng.random(n) < 0.45).astype(np.float32),
-            (rng.random(n) < 0.01).astype(np.float32),
-        )
-        sb_mismatch = np.where(
-            is_phish,
-            (rng.random(n) < 0.40).astype(np.float32),
-            (rng.random(n) < 0.02).astype(np.float32),
-        )
-        sb_redir = np.where(
-            is_phish, rng.poisson(1.4, n).astype(np.float32), rng.poisson(0.5, n).astype(np.float32)
-        )
-
-        cols = [
-            dom_age,
-            cert_age,
-            tls_valid,
-            has_spf,
-            has_dmarc,
-            has_mx,
-            tranco,
-            ioc_hit,
-            sb_pass,
-            sb_ext_form,
-            sb_mismatch,
-            sb_redir,
-        ]
-        for j, col_arr in enumerate(cols, start=1):
-            # Inject realistic 20-35% missingness (RDAP/TLS/Sandbox timeouts) so model handles NaN natively
-            miss_prob = 0.25 if j != 7 else 0.0
-            if miss_prob > 0:
-                col_arr = np.where(rng.random(n) < miss_prob, np.nan, col_arr)
-            feat[:, j] = col_arr.astype(np.float32)
-
-        # Also keep 15% of rows with ALL Layer C = NaN so Tier 2 strictly falls back to Tier 1!
-        all_missing = rng.random(n) < 0.15
-        feat[all_missing, 1:] = np.nan
-        return feat
-
-    x_tr = _synthesize_layer_c(tier1_train, y_train)
-    x_va = _synthesize_layer_c(tier1_val, y_val)
-
-    dtrain = lgb.Dataset(x_tr, label=y_train)
-    dval = lgb.Dataset(x_va, label=y_val, reference=dtrain)
-    params = {
-        "objective": "binary",
-        "metric": ["auc", "binary_logloss"],
-        "learning_rate": 0.05,
-        "num_leaves": 31,
-        "min_child_samples": 40,
-        "subsample": 0.8,
-        "colsample_bytree": 0.85,
-        "n_jobs": N_JOBS,
-        "verbose": -1,
-        "seed": 42,
-    }
-    model = lgb.train(
-        params,
-        dtrain,
-        num_boost_round=350,
-        valid_sets=[dval],
-        callbacks=[lgb.early_stopping(30, verbose=False)],
+    use_iso = (m_iso["brier"] + m_iso["ece"]) <= (m_platt["brier"] + m_platt["ece"])
+    return (
+        SafeCalibrator.fit_isotonic(raw_val, y_val)
+        if use_iso
+        else SafeCalibrator.fit_platt(raw_val, y_val)
     )
-    model.save_model(str(out_dir / "tier2_fusion_lgb.txt"))
-    va_pred = model.predict(x_va)
-    return compute_metrics(y_val, va_pred)
 
 
 def run_benchmark() -> None:
@@ -671,21 +568,12 @@ def run_benchmark() -> None:
     meta_lr = LogisticRegression(C=1.0, solver="lbfgs", random_state=42)
     meta_lr.fit(x_meta_tr, y_train)
 
-    raw_tr = meta_lr.predict_proba(x_meta_tr)[:, 1]
     raw_va = meta_lr.predict_proba(x_meta_va)[:, 1]
     raw_te = meta_lr.predict_proba(x_meta_te)[:, 1]
     raw_oo = meta_lr.predict_proba(x_meta_oo)[:, 1]
 
-    # Fit Platt & Isotonic on dedicated Val split, pick best by Brier+ECE
-    cal_platt = SafeCalibrator.fit_platt(raw_va, y_val)
-    cal_iso = SafeCalibrator.fit_isotonic(raw_va, y_val)
-    m_platt = compute_metrics(y_test, cal_platt.predict(raw_te))
-    m_iso = compute_metrics(y_test, cal_iso.predict(raw_te))
-    best_cal = (
-        cal_iso
-        if (m_iso["brier"] + m_iso["ece"]) <= (m_platt["brier"] + m_platt["ece"])
-        else cal_platt
-    )
+    # Select and fit calibrator strictly on Val (zero test-set leakage!)
+    best_cal = _select_calibrator_on_val_only(raw_va, y_val, val_df["registered_domain"].to_list())
     best_cal.save(ARTIFACTS_DIR / "tier1_calibrator.json")
 
     cal_va = best_cal.predict(raw_va)
@@ -694,6 +582,7 @@ def run_benchmark() -> None:
 
     results["stacking_tier1_calibrated"] = {
         "calibration_method": best_cal.method,
+        "calibration_selection_split": "val_domain_grouped_holdout",
         "meta_weights": {
             k: round(float(w), 4) for k, w in zip(stack_keys, meta_lr.coef_[0], strict=False)
         },
@@ -705,19 +594,15 @@ def run_benchmark() -> None:
     print("Tier 1 Calibrated Stack Test:", results["stacking_tier1_calibrated"]["test"])
     print("Tier 1 Calibrated Stack OOT:", results["stacking_tier1_calibrated"]["oot"])
 
-    # ------------------------------------------------------------------
-    # 8. Tier 2 Deep Fusion Model (LightGBM native NaN handling)
-    # ------------------------------------------------------------------
-    print("\n=== [Tier 2 Deep Fusion] ===")
-    t2_metrics = _train_tier2_fusion(
-        best_cal.predict(raw_tr), y_train, cal_va, y_val, ARTIFACTS_DIR
-    )
-    results["tier2_deep_fusion_val"] = t2_metrics
-    print("Tier 2 Deep Fusion Val (with Layer C + 25% missingness):", t2_metrics)
+    results["tier2_status"] = {
+        "mode": "deterministic_evidence_adjustment",
+        "ml_fusion_trained": False,
+        "reason": "Synthetic label-conditioned Layer C generation removed (F-01); real timestamp-aligned Layer C dataset required before ML Tier 2.",
+    }
 
     # Save zero-pickle production bundle config + SHA-256 manifest
     prod_config = {
-        "version": "1.0.0",
+        "version": "1.1.0",
         "stack_models": stack_keys,
         "meta_coef": [float(w) for w in meta_lr.coef_[0]],
         "meta_intercept": float(meta_lr.intercept_[0]),
@@ -740,7 +625,6 @@ def run_benchmark() -> None:
         "layer_a_catboost.cbm",
         "char_cnn_bigru_int8.onnx",
         "char_cnn_bigru_meta.json",
-        "tier2_fusion_lgb.txt",
         *lin_files,
     ]
     write_manifest(ARTIFACTS_DIR, artifact_files)
