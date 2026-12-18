@@ -176,6 +176,82 @@ async def test_egress_proxy_blocks_ssrf_ports_and_dns_rebinding() -> None:
 
 
 @pytest.mark.asyncio
+async def test_egress_proxy_pins_validated_ip_under_dns_rebinding_race() -> None:
+    """Real TCP test proving egress_proxy connects ONLY to validated.pinned_ip with zero second DNS lookup."""
+    hits: list[str] = []
+
+    async def fake_target(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        raw = await asyncio.wait_for(reader.read(4096), timeout=2.0)
+        hits.append(raw.decode("latin-1", errors="ignore").splitlines()[0])
+        body = b"PINNED_TARGET_OK"
+        writer.write(
+            f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
+            + body
+        )
+        await writer.drain()
+        writer.close()
+        await writer.wait_closed()
+
+    target_srv = await asyncio.start_server(fake_target, "127.0.0.1", 0)
+    target_port = target_srv.sockets[0].getsockname()[1]
+
+    # Stateful validator simulating TTL=0 DNS rebinding:
+    # - Call 1: resolves to our controlled target IP and flips rebinding flag immediately
+    # - Call 2: simulates attacker flipping DNS to metadata IP -> blocked with 403!
+    calls = 0
+
+    async def racing_validator(url: str) -> ValidatedTarget:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return ValidatedTarget(
+                url=url,
+                scheme="http",
+                hostname="race.attacker.example",
+                port=target_port,
+                pinned_ip="127.0.0.1",
+                resolved_ips=("127.0.0.1",),
+            )
+        raise SSRFBlockedError("DNS rebound to 169.254.169.254", "private_resolved_ip")
+
+    proxy_srv = await start_egress_proxy("127.0.0.1", 0, validator=racing_validator)
+    proxy_port = proxy_srv.sockets[0].getsockname()[1]
+
+    try:
+        # Request 1: must connect directly to pinned_ip:target_port with exactly 1 validation call (no 2nd DNS!)
+        r1, w1 = await asyncio.open_connection("127.0.0.1", proxy_port)
+        w1.write(
+            b"GET http://race.attacker.example/check HTTP/1.1\r\nHost: race.attacker.example\r\n\r\n"
+        )
+        await w1.drain()
+        resp1 = (await asyncio.wait_for(r1.read(4096), timeout=2.0)).decode("latin-1")
+        w1.close()
+        await w1.wait_closed()
+        assert "200 OK" in resp1
+        assert "PINNED_TARGET_OK" in resp1
+        assert calls == 1
+        assert hits == ["GET /check HTTP/1.1"]
+
+        # Request 2: flipped DNS record MUST be rejected with 403 and NEVER reach target_srv
+        r2, w2 = await asyncio.open_connection("127.0.0.1", proxy_port)
+        w2.write(
+            b"GET http://race.attacker.example/second HTTP/1.1\r\nHost: race.attacker.example\r\n\r\n"
+        )
+        await w2.drain()
+        resp2 = (await asyncio.wait_for(r2.read(4096), timeout=2.0)).decode("latin-1")
+        w2.close()
+        await w2.wait_closed()
+        assert resp2.startswith("HTTP/1.1 403 Forbidden")
+        assert "private_resolved_ip" in resp2
+        assert len(hits) == 1
+    finally:
+        proxy_srv.close()
+        await proxy_srv.wait_closed()
+        target_srv.close()
+        await target_srv.wait_closed()
+
+
+@pytest.mark.asyncio
 async def test_rdap_blocks_ssrf_redirect_to_metadata() -> None:
     """RDAP redirect to internal/metadata IP MUST be blocked by per-hop ssrf_guard."""
 

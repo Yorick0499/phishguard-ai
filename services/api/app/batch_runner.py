@@ -6,10 +6,10 @@ import asyncio
 import json
 import logging
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qsl, urlencode, urlparse
 
-from fastapi import BackgroundTasks
+from fastapi import BackgroundTasks, HTTPException
 from services.api.app.config import get_settings
 from services.api.app.database import get_session_factory
 from services.api.app.enrichment import LocalThreatIntelStore
@@ -174,13 +174,39 @@ async def process_batch_job_by_id(
                 await db.commit()
 
 
+async def recover_orphaned_batch_jobs(
+    engine: PhishGuardMLEngine,
+    ti_store: LocalThreatIntelStore,
+    stale_minutes: int = 5,
+) -> int:
+    """Resume BatchJobs left in queued/running state after an unexpected restart."""
+    cutoff = datetime.now(UTC) - timedelta(minutes=stale_minutes)
+    factory = get_session_factory()
+    async with factory() as db:
+        rows = (
+            (
+                await db.execute(
+                    select(BatchJob.id).where(
+                        BatchJob.status.in_(("queued", "running")),
+                        BatchJob.created_at <= cutoff,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    for jid in rows:
+        await process_batch_job_by_id(jid, engine=engine, ti_store=ti_store)
+    return len(rows)
+
+
 async def enqueue_batch_job(
     job_id: str,
     background_tasks: BackgroundTasks,
     engine: PhishGuardMLEngine,
     ti_store: LocalThreatIntelStore,
 ) -> str:
-    """Try dispatching batch job to ARQ Redis worker; fallback to in-process task when Redis is offline."""
+    """Dispatch batch job to ARQ Redis worker; fail-closed (503) in production if Redis is down."""
     settings = get_settings()
     try:
         from arq import create_pool
@@ -202,5 +228,10 @@ async def enqueue_batch_job(
         finally:
             await pool.aclose()
     except Exception:
+        if settings.is_production:
+            raise HTTPException(
+                status_code=503,
+                detail="Batch queue temporarily unavailable; please retry shortly.",
+            ) from None
         background_tasks.add_task(process_batch_job_by_id, job_id, engine, ti_store)
         return "in_process"

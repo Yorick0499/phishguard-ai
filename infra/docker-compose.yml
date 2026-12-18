@@ -139,6 +139,9 @@ services:
       FEEDS_DIR: /app/feeds
       REPORTS_DIR: /app/reports
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://localhost:3000}
+    volumes:
+      - ../ml/artifacts/prod:/app/artifacts:ro
+      - ../ml/data/feeds:/app/feeds:ro
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,nodev,size=128m
@@ -176,6 +179,9 @@ services:
       SANDBOX_INTERNAL_TOKEN: ${SANDBOX_INTERNAL_TOKEN:?SANDBOX_INTERNAL_TOKEN must be set in environment}
       MODEL_ARTIFACTS_DIR: /app/artifacts
       FEEDS_DIR: /app/feeds
+    volumes:
+      - ../ml/artifacts/prod:/app/artifacts:ro
+      - ../ml/data/feeds:/app/feeds:ro
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,nodev,size=64m

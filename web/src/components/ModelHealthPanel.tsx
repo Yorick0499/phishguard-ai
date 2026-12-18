@@ -3,16 +3,18 @@
 import { useEffect, useState } from "react";
 import { Activity, Cpu } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 interface ModelHealthResponse {
   ml_mode: string;
   model_version: string;
   live_stats: {
+    scope?: string;
     total_scans: number;
     verdict_distribution: Record<string, number>;
     feedback_distribution: Record<string, number>;
     avg_tier1_latency_ms: number;
-  };
+  } | null;
   benchmark: {
     benchmark_models?: Record<
       string,
@@ -26,13 +28,14 @@ interface ModelHealthResponse {
 }
 
 export function ModelHealthPanel() {
+  const { authHeaders } = useAuth();
   const [data, setData] = useState<ModelHealthResponse | null>(null);
 
   useEffect(() => {
-    apiFetch<ModelHealthResponse>("/api/v1/model-health")
+    apiFetch<ModelHealthResponse>("/api/v1/model-health", { headers: authHeaders })
       .then(setData)
       .catch(() => {});
-  }, []);
+  }, [authHeaders]);
 
   if (!data) {
     return <p className="text-xs text-slate-400">Loading model health telemetry...</p>;
@@ -50,23 +53,27 @@ export function ModelHealthPanel() {
           <div className="text-[11px] text-slate-500">SHA-256 Verified • v{data.model_version}</div>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
-          <div className="text-xs text-slate-400">Total Live Scans</div>
-          <div className="mt-1 font-mono text-xl font-bold text-slate-100">{data.live_stats.total_scans}</div>
+          <div className="text-xs text-slate-400">Your Live Scans</div>
+          <div className="mt-1 font-mono text-xl font-bold text-slate-100">
+            {data.live_stats ? data.live_stats.total_scans : "Sign in"}
+          </div>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
           <div className="text-xs text-slate-400">Tier 1 Latency (p50 / p95)</div>
           <div className="mt-1 font-mono text-lg font-bold text-cyan-300">
             {data.benchmark.tier1_cpu_latency
               ? `${data.benchmark.tier1_cpu_latency.p50_ms} / ${data.benchmark.tier1_cpu_latency.p95_ms} ms`
-              : `${data.live_stats.avg_tier1_latency_ms} ms`}
+              : data.live_stats
+                ? `${data.live_stats.avg_tier1_latency_ms} ms`
+                : "—"}
           </div>
         </div>
         <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-4">
-          <div className="text-xs text-slate-400">Analyst Feedback</div>
+          <div className="text-xs text-slate-400">Your Analyst Feedback</div>
           <div className="mt-1 font-mono text-xs text-slate-200">
-            FP: {data.live_stats.feedback_distribution.false_positive ?? 0} • FN:{" "}
-            {data.live_stats.feedback_distribution.false_negative ?? 0} • OK:{" "}
-            {data.live_stats.feedback_distribution.confirmed ?? 0}
+            {data.live_stats
+              ? `FP: ${data.live_stats.feedback_distribution.false_positive ?? 0} • FN: ${data.live_stats.feedback_distribution.false_negative ?? 0} • OK: ${data.live_stats.feedback_distribution.confirmed ?? 0}`
+              : "Auth required"}
           </div>
         </div>
       </div>
@@ -111,13 +118,17 @@ export function ModelHealthPanel() {
 
       <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-4 text-xs text-slate-300">
         <div className="flex items-center gap-2 font-semibold text-slate-100">
-          <Activity className="h-4 w-4 text-cyan-400" /> Live Verdict Distribution
+          <Activity className="h-4 w-4 text-cyan-400" /> Live Verdict Distribution (Account Scoped)
         </div>
-        <div className="mt-2 flex flex-wrap gap-3 font-mono">
-          <span>SAFE: {data.live_stats.verdict_distribution.SAFE ?? 0}</span>
-          <span>SUSPICIOUS: {data.live_stats.verdict_distribution.SUSPICIOUS ?? 0}</span>
-          <span>PHISHING: {data.live_stats.verdict_distribution.PHISHING ?? 0}</span>
-        </div>
+        {data.live_stats ? (
+          <div className="mt-2 flex flex-wrap gap-3 font-mono">
+            <span>SAFE: {data.live_stats.verdict_distribution.SAFE ?? 0}</span>
+            <span>SUSPICIOUS: {data.live_stats.verdict_distribution.SUSPICIOUS ?? 0}</span>
+            <span>PHISHING: {data.live_stats.verdict_distribution.PHISHING ?? 0}</span>
+          </div>
+        ) : (
+          <p className="mt-2 text-slate-400">Sign in or provide an API key to view your live scan statistics.</p>
+        )}
       </div>
     </div>
   );

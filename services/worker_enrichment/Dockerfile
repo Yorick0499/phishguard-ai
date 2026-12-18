@@ -31,8 +31,7 @@ RUN printf 'Acquire::Retries "8";\nAcquire::http::Timeout "60";\nAcquire::ForceI
 WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 COPY services /app/services
-COPY ml/artifacts/prod /app/artifacts
-COPY ml/data/feeds /app/feeds
+RUN mkdir -p /app/artifacts /app/feeds && chown -R 10001:10001 /app/artifacts /app/feeds
 
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONPATH="/app" \

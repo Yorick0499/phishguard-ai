@@ -212,7 +212,13 @@ async def test_api_end_to_end_and_idor_isolation() -> None:
         assert (await client.post("/api/v1/auth/logout", headers=hdr_a)).status_code == 200
         assert (await client.get("/api/v1/auth/me", headers=hdr_a)).status_code == 401
 
-        # 11. Model Health
-        r_mh = await client.get("/api/v1/model-health")
-        assert r_mh.status_code == 200
-        assert "live_stats" in r_mh.json()
+        # 11. Model Health: public callers get benchmark only (live_stats hidden); auth user gets scoped stats
+        r_mh_pub = await client.get("/api/v1/model-health")
+        assert r_mh_pub.status_code == 200
+        assert r_mh_pub.json()["live_stats"] is None
+        assert "tier2_deep_fusion_val" not in str(r_mh_pub.json()["benchmark"])
+
+        r_mh_auth = await client.get("/api/v1/model-health", headers=hdr_b)
+        assert r_mh_auth.status_code == 200
+        assert r_mh_auth.json()["live_stats"]["scope"] == "user"
+        assert r_mh_auth.json()["live_stats"]["total_scans"] == 0

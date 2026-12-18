@@ -20,16 +20,18 @@ jobs:
           pip install -q -e packages/phishguard_core
           pip install -q -r requirements-dev.txt
           pip install -q -r services/api/requirements.txt
+          pip install -q polars scikit-learn
       - name: Lint & Format
         run: |
           ruff check packages services ml tests
           ruff format --check packages services ml tests
       - name: Typecheck (mypy)
         run: PYTHONPATH=. mypy packages/phishguard_core/src services/api/app services/worker_enrichment/worker services/sandbox/app services/egress_proxy/app
-      - name: Security SAST (Bandit & Ruff S)
+      - name: Security SAST & Dependency Audit
         run: |
           bandit -q -r packages/phishguard_core/src services/api/app services/worker_enrichment/worker services/sandbox/app services/egress_proxy/app -c pyproject.toml -ll
           ruff check --select S packages services ml
+          pip-audit --progress-spinner off
       - name: Full Test Suite (Unit, Security, Integration)
         run: PYTHONPATH=. pytest tests -q
 

@@ -8,6 +8,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import logging
 import secrets
 import time
 from collections import defaultdict, deque
@@ -240,12 +241,16 @@ async def require_user(user: User | None = Depends(get_optional_user)) -> User:
     return user
 
 
+logger = logging.getLogger(__name__)
+
+
 class SlidingWindowRateLimiter:
-    """Redis-backed rate limiter with automatic in-memory fallback."""
+    """Redis-backed rate limiter with multi-worker-aware local fallback."""
 
     def __init__(self) -> None:
         self._local: dict[str, deque[float]] = defaultdict(deque)
         self._redis_client: Any = None
+        self._last_fallback_warn: float = 0.0
 
     async def close(self) -> None:
         if self._redis_client is not None:
@@ -282,10 +287,23 @@ class SlidingWindowRateLimiter:
         except HTTPException:
             raise
         except Exception:
+            settings = get_settings()
+            # In multi-worker production, divide per-process limit by api_workers so fallback does not multiply quota
+            effective_limit = (
+                max(1, limit_per_minute // max(1, settings.api_workers))
+                if settings.is_production
+                else limit_per_minute
+            )
+            if now - self._last_fallback_warn > 60.0:
+                self._last_fallback_warn = now
+                logger.warning(
+                    "Redis rate limiter unavailable; falling back to local window (effective_limit=%d/min).",
+                    effective_limit,
+                )
             dq = self._local[key]
             while dq and dq[0] < window_start:
                 dq.popleft()
-            if len(dq) >= limit_per_minute:
+            if len(dq) >= effective_limit:
                 raise HTTPException(
                     status_code=429, detail="Rate limit exceeded. Try again in a minute."
                 ) from None

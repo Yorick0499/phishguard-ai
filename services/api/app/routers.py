@@ -807,29 +807,45 @@ async def health_check() -> dict[str, object]:
 
 
 @router.get("/model-health")
-async def model_health(db: AsyncSession = Depends(get_db)) -> dict[str, object]:
+async def model_health(
+    db: AsyncSession = Depends(get_db),
+    user: User | None = Depends(get_optional_user),
+) -> dict[str, object]:
     settings = get_settings()
     engine = get_engine_svc()
 
-    verdict_counts = dict(
-        (
-            await db.execute(
-                select(ScanRecord.final_verdict, func.count(ScanRecord.id)).group_by(
-                    ScanRecord.final_verdict
+    live_stats: dict[str, object] | None = None
+    if user is not None:
+        verdict_counts = dict(
+            (
+                await db.execute(
+                    select(ScanRecord.final_verdict, func.count(ScanRecord.id))
+                    .where(ScanRecord.user_id == user.id)
+                    .group_by(ScanRecord.final_verdict)
                 )
-            )
-        ).all()
-    )
-    fb_counts = dict(
-        (
-            await db.execute(
-                select(FeedbackRecord.reported_label, func.count(FeedbackRecord.id)).group_by(
-                    FeedbackRecord.reported_label
+            ).all()
+        )
+        fb_counts = dict(
+            (
+                await db.execute(
+                    select(FeedbackRecord.reported_label, func.count(FeedbackRecord.id))
+                    .where(FeedbackRecord.user_id == user.id)
+                    .group_by(FeedbackRecord.reported_label)
                 )
+            ).all()
+        )
+        avg_t1 = (
+            await db.execute(
+                select(func.avg(ScanRecord.tier1_latency_ms)).where(ScanRecord.user_id == user.id)
             )
-        ).all()
-    )
-    avg_t1 = (await db.execute(select(func.avg(ScanRecord.tier1_latency_ms)))).scalar() or 0.0
+        ).scalar() or 0.0
+        live_stats = {
+            "scope": "user",
+            "total_scans": sum(int(v) for v in verdict_counts.values()),
+            "verdict_distribution": {str(k): int(v) for k, v in verdict_counts.items()},
+            "feedback_distribution": {str(k): int(v) for k, v in fb_counts.items()},
+            "avg_tier1_latency_ms": round(float(avg_t1), 2),
+        }
 
     report_path = settings.reports_dir / "benchmark_report.json"
     benchmark = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else {}
@@ -837,11 +853,6 @@ async def model_health(db: AsyncSession = Depends(get_db)) -> dict[str, object]:
     return {
         "ml_mode": engine.mode,
         "model_version": engine.model_version,
-        "live_stats": {
-            "total_scans": sum(int(v) for v in verdict_counts.values()),
-            "verdict_distribution": {str(k): int(v) for k, v in verdict_counts.items()},
-            "feedback_distribution": {str(k): int(v) for k, v in fb_counts.items()},
-            "avg_tier1_latency_ms": round(float(avg_t1), 2),
-        },
+        "live_stats": live_stats,
         "benchmark": benchmark,
     }
