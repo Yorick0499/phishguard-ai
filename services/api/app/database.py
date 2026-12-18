@@ -7,6 +7,7 @@ from pathlib import Path
 
 from services.api.app.config import get_settings
 from services.api.app.models import Base
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -39,8 +40,21 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
 
 
 async def init_db() -> None:
+    """Initialize schema safely: SQLite create_all in dev/tests; advisory-locked for PostgreSQL.
+
+    In production PostgreSQL deployments, prefer `alembic upgrade head` before starting workers.
+    The transaction-scoped advisory lock prevents concurrent DDL races across Uvicorn workers.
+    """
+    settings = get_settings()
     engine = get_engine()
+    if settings.database_url.startswith("sqlite"):
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        return
+
     async with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":
+            await conn.execute(text("SELECT pg_advisory_xact_lock(742918231)"))
         await conn.run_sync(Base.metadata.create_all)
 
 

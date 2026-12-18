@@ -356,10 +356,10 @@ async def call_sandbox(
     canonical_url: str,
     sandbox_url: str,
     token: str,
-    timeout: float = 9.0,
+    timeout: float = 8.0,
 ) -> SandboxSummary:
     """Invoke the isolated Playwright sandbox microservice over the internal bridge."""
-    http_timeout = max(timeout, 9.0)
+    http_timeout = max(timeout + 2.0, 7.0)
     try:
         async with httpx.AsyncClient(timeout=http_timeout) as client:
             resp = await client.post(
@@ -381,19 +381,20 @@ async def get_cached_or_compute(
     coro_fn: Callable[[], Awaitable[Any]],
 ) -> dict[str, object]:
     """Read/write JSON enrichment result via shared Redis pool with transparent fallback if Redis is down."""
-    try:
+    r: Any = None
+    with contextlib.suppress(Exception):
         r = get_redis_client(redis_url)
         cached = await r.get(cache_key)
         if cached:
             return dict(json.loads(cached))
-        val = await coro_fn()
-        payload: dict[str, object] = val.model_dump() if hasattr(val, "model_dump") else dict(val)
+
+    val = await coro_fn()
+    payload: dict[str, object] = val.model_dump() if hasattr(val, "model_dump") else dict(val)
+
+    if r is not None and not payload.get("error"):
         with contextlib.suppress(Exception):
             await r.setex(cache_key, ttl_seconds, json.dumps(payload))
-        return payload
-    except Exception:
-        val = await coro_fn()
-        return dict(val.model_dump()) if hasattr(val, "model_dump") else dict(val)
+    return payload
 
 
 async def validate_for_live_enrichment(

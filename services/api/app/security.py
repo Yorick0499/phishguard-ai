@@ -11,7 +11,7 @@ import json
 import logging
 import secrets
 import time
-from collections import defaultdict, deque
+from collections import deque
 from datetime import UTC, datetime
 from typing import Any
 
@@ -226,8 +226,13 @@ async def get_optional_user(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="API key owner is inactive",
             )
-        ak.last_used_at = datetime.now(UTC)
-        await db.commit()
+        now = datetime.now(UTC)
+        last_used = ak.last_used_at
+        if last_used is not None and last_used.tzinfo is None:
+            last_used = last_used.replace(tzinfo=UTC)
+        if last_used is None or (now - last_used).total_seconds() >= 300:
+            ak.last_used_at = now
+            await db.commit()
         return user
 
     return None
@@ -244,11 +249,25 @@ async def require_user(user: User | None = Depends(get_optional_user)) -> User:
 logger = logging.getLogger(__name__)
 
 
+_RATE_LIMIT_LUA = """
+redis.call('ZREMRANGEBYSCORE', KEYS[1], 0, tonumber(ARGV[1]))
+local count = redis.call('ZCARD', KEYS[1])
+if count >= tonumber(ARGV[2]) then
+    return 0
+end
+redis.call('ZADD', KEYS[1], tonumber(ARGV[3]), ARGV[4])
+redis.call('EXPIRE', KEYS[1], tonumber(ARGV[5]))
+return 1
+"""
+
+
 class SlidingWindowRateLimiter:
     """Redis-backed rate limiter with multi-worker-aware local fallback."""
 
+    MAX_LOCAL_KEYS: int = 10_000
+
     def __init__(self) -> None:
-        self._local: dict[str, deque[float]] = defaultdict(deque)
+        self._local: dict[str, deque[float]] = {}
         self._redis_client: Any = None
         self._last_fallback_warn: float = 0.0
 
@@ -273,13 +292,17 @@ class SlidingWindowRateLimiter:
                 )
             r = self._redis_client
             rkey = f"pg:rl:{key}"
-            pipe = r.pipeline()
-            pipe.zremrangebyscore(rkey, 0, window_start)
-            pipe.zadd(rkey, {f"{now}:{secrets.token_hex(4)}": now})
-            pipe.zcard(rkey)
-            pipe.expire(rkey, 65)
-            _, _, count, _ = await pipe.execute()
-            if int(count) > limit_per_minute:
+            allowed = await r.eval(
+                _RATE_LIMIT_LUA,
+                1,
+                rkey,
+                str(window_start),
+                str(limit_per_minute),
+                str(now),
+                f"{now}:{secrets.token_hex(4)}",
+                "65",
+            )
+            if not int(allowed):
                 raise HTTPException(
                     status_code=429, detail="Rate limit exceeded. Try again in a minute."
                 )
@@ -300,13 +323,28 @@ class SlidingWindowRateLimiter:
                     "Redis rate limiter unavailable; falling back to local window (effective_limit=%d/min).",
                     effective_limit,
                 )
-            dq = self._local[key]
-            while dq and dq[0] < window_start:
-                dq.popleft()
-            if len(dq) >= effective_limit:
+            dq = self._local.get(key)
+            if dq is not None:
+                while dq and dq[0] < window_start:
+                    dq.popleft()
+                if not dq:
+                    del self._local[key]
+                    dq = None
+            if dq is not None and len(dq) >= effective_limit:
                 raise HTTPException(
                     status_code=429, detail="Rate limit exceeded. Try again in a minute."
                 ) from None
+            if dq is None:
+                if len(self._local) >= self.MAX_LOCAL_KEYS:
+                    stale_keys = [
+                        k for k, v in self._local.items() if not v or v[-1] < window_start
+                    ]
+                    for k in stale_keys:
+                        del self._local[k]
+                    while len(self._local) >= self.MAX_LOCAL_KEYS:
+                        del self._local[next(iter(self._local))]
+                dq = deque()
+                self._local[key] = dq
             dq.append(now)
 
 

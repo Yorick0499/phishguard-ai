@@ -54,6 +54,7 @@ from services.api.app.security import (
     verify_password,
 )
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from phishguard_core import (
@@ -329,58 +330,66 @@ async def scan_url_stream(
         yield _sse("threat_intel", ti.model_dump())
 
         # Stage 3: SSRF Guard + Live DNS / RDAP / TLS / Sandbox
-        target, ssrf_error = await validate_for_live_enrichment(c.canonical_url)
-        if target is None:
-            enrichment.dns = DnsEnrichment(error=ssrf_error)
-            yield _sse("ssrf_blocked", {"reason": ssrf_error})
-        else:
-            dom = c.registered_domain
-            dns_task = asyncio.create_task(
-                get_cached_or_compute(
-                    settings.redis_url,
-                    f"pg:dns:{target.hostname}",
-                    600,
-                    lambda: enrich_dns(target, dom),
+        if payload.deep:
+            target, ssrf_error = await validate_for_live_enrichment(c.canonical_url)
+            if target is None:
+                enrichment.dns = DnsEnrichment(error=ssrf_error)
+                yield _sse("ssrf_blocked", {"reason": ssrf_error})
+            else:
+                dom = c.registered_domain
+                dns_task = asyncio.create_task(
+                    get_cached_or_compute(
+                        settings.redis_url,
+                        f"pg:dns:{target.hostname}",
+                        600,
+                        lambda: enrich_dns(target, dom),
+                    )
                 )
-            )
-            rdap_task = asyncio.create_task(
-                get_cached_or_compute(
-                    settings.redis_url, f"pg:rdap:{dom}", 3600, lambda: enrich_rdap(dom)
+                rdap_task = asyncio.create_task(
+                    get_cached_or_compute(
+                        settings.redis_url, f"pg:rdap:{dom}", 3600, lambda: enrich_rdap(dom)
+                    )
                 )
-            )
-            tls_task = asyncio.create_task(
-                get_cached_or_compute(
-                    settings.redis_url,
-                    f"pg:tls:{target.hostname}:{target.port}",
-                    900,
-                    lambda: enrich_tls(target),
+                tls_task = asyncio.create_task(
+                    get_cached_or_compute(
+                        settings.redis_url,
+                        f"pg:tls:{target.hostname}:{target.port}",
+                        900,
+                        lambda: enrich_tls(target),
+                    )
                 )
-            )
-            dns_d = await dns_task
-            enrichment.dns = DnsEnrichment.model_validate(dns_d)
-            yield _sse("dns", enrichment.dns.model_dump())
+                try:
+                    dns_d = await dns_task
+                    enrichment.dns = DnsEnrichment.model_validate(dns_d)
+                    yield _sse("dns", enrichment.dns.model_dump())
 
-            tls_d = await tls_task
-            enrichment.tls = TlsEnrichment.model_validate(tls_d)
-            yield _sse("tls", enrichment.tls.model_dump())
+                    tls_d = await tls_task
+                    enrichment.tls = TlsEnrichment.model_validate(tls_d)
+                    yield _sse("tls", enrichment.tls.model_dump())
 
-            rdap_d = await rdap_task
-            enrichment.rdap = RdapEnrichment.model_validate(rdap_d)
-            yield _sse("rdap", enrichment.rdap.model_dump())
+                    rdap_d = await rdap_task
+                    enrichment.rdap = RdapEnrichment.model_validate(rdap_d)
+                    yield _sse("rdap", enrichment.rdap.model_dump())
+                finally:
+                    pending_tasks = [t for t in (dns_task, rdap_task, tls_task) if not t.done()]
+                    for t in pending_tasks:
+                        t.cancel()
+                    if pending_tasks:
+                        await asyncio.gather(*pending_tasks, return_exceptions=True)
 
-            if _sandbox_allowed(user, payload.run_sandbox):
-                sb = await call_sandbox(
-                    c.canonical_url,
-                    settings.sandbox_url,
-                    settings.sandbox_internal_token,
-                    settings.sandbox_timeout_seconds,
-                )
-                enrichment.sandbox = sb
-                yield _sse("sandbox", sb.model_dump())
-            elif payload.run_sandbox:
-                sb_denied = SandboxSummary(executed=False, error="sandbox_auth_required")
-                enrichment.sandbox = sb_denied
-                yield _sse("sandbox", sb_denied.model_dump())
+                if _sandbox_allowed(user, payload.run_sandbox):
+                    sb = await call_sandbox(
+                        c.canonical_url,
+                        settings.sandbox_url,
+                        settings.sandbox_internal_token,
+                        settings.sandbox_timeout_seconds,
+                    )
+                    enrichment.sandbox = sb
+                    yield _sse("sandbox", sb.model_dump())
+                elif payload.run_sandbox:
+                    sb_denied = SandboxSummary(executed=False, error="sandbox_auth_required")
+                    enrichment.sandbox = sb_denied
+                    yield _sse("sandbox", sb_denied.model_dump())
 
         # Stage 4: Tier 2 Evidence Fusion & Authenticated Persistence
         total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
@@ -551,9 +560,15 @@ async def create_batch_scan(
     await db.commit()
     await db.refresh(job)
 
-    dispatch_mode = await enqueue_batch_job(
-        job.id, background_tasks, get_engine_svc(), get_ti_svc()
-    )
+    try:
+        dispatch_mode = await enqueue_batch_job(
+            job.id, background_tasks, get_engine_svc(), get_ti_svc()
+        )
+    except HTTPException:
+        job.status = "failed"
+        job.error_message = "batch_queue_unavailable"
+        await db.commit()
+        raise
     return {
         "job_id": job.id,
         "total_urls": job.total_urls,
@@ -620,6 +635,11 @@ async def export_batch_csv(
 
 
 # ----------------- 5. Auth & Developer API Keys -----------------
+_DUMMY_PASSWORD_HASH: str = (
+    "scrypt$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+)
+
+
 @router.post("/auth/register")
 async def register_user(
     payload: AuthRequest,
@@ -635,7 +655,11 @@ async def register_user(
         raise HTTPException(status_code=409, detail="Email already registered")
     user = User(email=payload.email.lower(), password_hash=hash_password(payload.password))
     db.add(user)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="Email already registered") from None
     await db.refresh(user)
     return {
         "access_token": create_access_token(user.id, user.email, user.token_version),
@@ -657,11 +681,9 @@ async def login_user(
     user = (
         await db.execute(select(User).where(User.email == payload.email.lower()))
     ).scalar_one_or_none()
-    if (
-        user is None
-        or not user.is_active
-        or not verify_password(payload.password, user.password_hash)
-    ):
+    pw_hash = user.password_hash if user is not None else _DUMMY_PASSWORD_HASH
+    pw_ok = verify_password(payload.password, pw_hash)
+    if user is None or not user.is_active or not pw_ok:
         raise HTTPException(status_code=401, detail="Invalid email or password")
     return {
         "access_token": create_access_token(user.id, user.email, user.token_version),

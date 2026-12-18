@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlparse
 
 from fastapi import BackgroundTasks, HTTPException
@@ -140,7 +142,7 @@ async def process_batch_job_by_id(
             except Exception as exc:
                 results.append(
                     {
-                        "defanged_url": defang_url(raw_u[:120]),
+                        "defanged_url": redact_defanged_url(defang_url(raw_u[:120])),
                         "registered_domain": "",
                         "score": 0.0,
                         "verdict": "ERROR",
@@ -200,6 +202,43 @@ async def recover_orphaned_batch_jobs(
     return len(rows)
 
 
+_arq_pool: Any = None
+_arq_pool_url: str | None = None
+
+
+async def _get_arq_pool(redis_url: str) -> Any:
+    global _arq_pool, _arq_pool_url
+    if _arq_pool is not None and _arq_pool_url == redis_url:
+        return _arq_pool
+    if _arq_pool is not None:
+        await close_arq_pool()
+    from arq import create_pool
+    from arq.connections import RedisSettings
+
+    parsed = urlparse(redis_url)
+    redis_cfg = RedisSettings(
+        host=parsed.hostname or "redis",
+        port=parsed.port or 6379,
+        password=parsed.password,
+        database=int((parsed.path or "/0").lstrip("/") or 0),
+        conn_timeout=1,
+        conn_retries=0,
+    )
+    _arq_pool = await asyncio.wait_for(create_pool(redis_cfg), timeout=0.8)
+    _arq_pool_url = redis_url
+    return _arq_pool
+
+
+async def close_arq_pool() -> None:
+    """Close the module-level cached ARQ Redis pool on FastAPI shutdown."""
+    global _arq_pool, _arq_pool_url
+    if _arq_pool is not None:
+        with contextlib.suppress(Exception):
+            await _arq_pool.aclose()
+        _arq_pool = None
+        _arq_pool_url = None
+
+
 async def enqueue_batch_job(
     job_id: str,
     background_tasks: BackgroundTasks,
@@ -209,25 +248,11 @@ async def enqueue_batch_job(
     """Dispatch batch job to ARQ Redis worker; fail-closed (503) in production if Redis is down."""
     settings = get_settings()
     try:
-        from arq import create_pool
-        from arq.connections import RedisSettings
-
-        parsed = urlparse(settings.redis_url)
-        redis_cfg = RedisSettings(
-            host=parsed.hostname or "redis",
-            port=parsed.port or 6379,
-            password=parsed.password,
-            database=int((parsed.path or "/0").lstrip("/") or 0),
-            conn_timeout=1,
-            conn_retries=0,
-        )
-        pool = await asyncio.wait_for(create_pool(redis_cfg), timeout=0.8)
-        try:
-            await pool.enqueue_job("run_batch_job", job_id, _job_id=f"batch:{job_id}")
-            return "arq"
-        finally:
-            await pool.aclose()
+        pool = await _get_arq_pool(settings.redis_url)
+        await pool.enqueue_job("run_batch_job", job_id, _job_id=f"batch:{job_id}")
+        return "arq"
     except Exception:
+        await close_arq_pool()
         if settings.is_production:
             raise HTTPException(
                 status_code=503,

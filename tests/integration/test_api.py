@@ -222,3 +222,19 @@ async def test_api_end_to_end_and_idor_isolation() -> None:
         assert r_mh_auth.status_code == 200
         assert r_mh_auth.json()["live_stats"]["scope"] == "user"
         assert r_mh_auth.json()["live_stats"]["total_scans"] == 0
+
+        # 12. POST /api/v1/scan/stream with deep=false skips live DNS/TLS/RDAP/sandbox stages
+        r_stream = await client.post(
+            "/api/v1/scan/stream",
+            json={"url": "https://example.com/path", "deep": False},
+        )
+        assert r_stream.status_code == 200
+        sse_events = [
+            line.split(":", 1)[1].strip()
+            for line in r_stream.text.splitlines()
+            if line.startswith("event:")
+        ]
+        assert "tier1" in sse_events
+        assert "tier2_final" in sse_events
+        for live_ev in ("dns", "tls", "rdap", "sandbox", "ssrf_blocked"):
+            assert live_ev not in sse_events

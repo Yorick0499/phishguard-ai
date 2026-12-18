@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from services.api.app.batch_runner import close_arq_pool
 from services.api.app.config import get_settings
 from services.api.app.database import init_db
 from services.api.app.enrichment import close_redis_clients
@@ -21,6 +22,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     try:
         yield
     finally:
+        await close_arq_pool()
         await close_redis_clients()
         await rate_limiter.close()
 

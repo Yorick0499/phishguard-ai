@@ -390,3 +390,64 @@ def test_trusted_proxy_client_ip_extraction() -> None:
     assert extract_client_ip(_make_req("198.51.100.77", "1.2.3.4")) == "198.51.100.77"
     # Trusted Nginx container on Docker bridge -> extracts real right-most untrusted client IP!
     assert extract_client_ip(_make_req("172.18.0.5", "9.9.9.9, 203.0.113.42")) == "203.0.113.42"
+
+
+@pytest.mark.asyncio
+async def test_egress_proxy_strips_spoofed_host_and_completes_get_fast() -> None:
+    """Egress proxy MUST overwrite spoofed Host header and finish GET without hanging IDLE_TIMEOUT."""
+    import time
+
+    received_headers: list[str] = []
+
+    async def fake_target(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        raw = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=2.0)
+        received_headers.append(raw.decode("latin-1", errors="ignore"))
+        body = b"HOST_CHECK_OK"
+        writer.write(
+            f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
+            + body
+        )
+        await writer.drain()
+        writer.close()
+        await writer.wait_closed()
+
+    target_srv = await asyncio.start_server(fake_target, "127.0.0.1", 0)
+    target_port = target_srv.sockets[0].getsockname()[1]
+
+    async def target_validator(url: str) -> ValidatedTarget:
+        return ValidatedTarget(
+            url=url,
+            scheme="http",
+            hostname="target.example",
+            port=target_port,
+            pinned_ip="127.0.0.1",
+            resolved_ips=("127.0.0.1",),
+        )
+
+    proxy_srv = await start_egress_proxy("127.0.0.1", 0, validator=target_validator)
+    proxy_port = proxy_srv.sockets[0].getsockname()[1]
+    try:
+        t0 = time.monotonic()
+        r, w = await asyncio.open_connection("127.0.0.1", proxy_port)
+        w.write(
+            b"GET http://target.example/test HTTP/1.1\r\n"
+            b"Host: spoofed.internal\r\n"
+            b"X-Test: 1\r\n\r\n"
+        )
+        await w.drain()
+        resp = (await asyncio.wait_for(r.read(), timeout=3.0)).decode("latin-1")
+        elapsed = time.monotonic() - t0
+        w.close()
+        await w.wait_closed()
+
+        assert "200 OK" in resp
+        assert "HOST_CHECK_OK" in resp
+        assert elapsed < 3.0, f"GET hung waiting for IDLE_TIMEOUT ({elapsed:.2f}s)"
+        assert len(received_headers) == 1
+        assert "spoofed.internal" not in received_headers[0].lower()
+        assert f"Host: target.example:{target_port}\r\n" in received_headers[0]
+    finally:
+        proxy_srv.close()
+        await proxy_srv.wait_closed()
+        target_srv.close()
+        await target_srv.wait_closed()

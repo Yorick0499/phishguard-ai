@@ -11,6 +11,7 @@ import base64
 import hmac
 import logging
 import os
+import re
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from typing import Any
@@ -143,7 +144,11 @@ def _check_title_mismatch(title: str, registered_domain: str) -> bool:
     norm_t = normalize_confusables(title)
     reg_l = registered_domain.lower()
     for brand, official_domains in BRAND_OFFICIAL_DOMAINS.items():
-        if len(brand) >= 5 and brand in norm_t and reg_l not in official_domains:
+        if (
+            len(brand) >= 5
+            and re.search(rf"\b{re.escape(brand)}\b", norm_t)
+            and reg_l not in official_domains
+        ):
             return True
     return False
 
@@ -241,10 +246,23 @@ async def analyze_url(
                 const pwdInputs = document.querySelectorAll('input[type="password"]').length;
                 const forms = Array.from(document.querySelectorAll('form'));
                 const formActions = forms.map(f => f.getAttribute('action') || '').filter(Boolean);
+                const authRe = /(login|log-in|signin|sign-in|auth|passwd|password|username|userid|email)/i;
+                const loginForms = forms.filter(f => {
+                    if (f.querySelector('input[type="password"]')) return true;
+                    const meta = [f.getAttribute('action'), f.id, f.getAttribute('name'), f.className].join(' ');
+                    if (authRe.test(meta)) return true;
+                    const inputs = Array.from(f.querySelectorAll('input'));
+                    return inputs.some(i => {
+                        const t = (i.getAttribute('type') || '').toLowerCase();
+                        const im = [i.getAttribute('name'), i.id, i.getAttribute('autocomplete'), i.getAttribute('placeholder')].join(' ');
+                        return t === 'email' || authRe.test(im);
+                    });
+                }).length;
                 const links = Array.from(document.querySelectorAll('a[href]')).map(a => a.href).slice(0, 150);
                 return {
                     pwdInputs,
                     formCount: forms.length,
+                    loginFormCount: loginForms,
                     formActions: formActions.slice(0, 20),
                     links
                 };
@@ -252,7 +270,7 @@ async def analyze_url(
         )
 
         has_password = int(dom_stats.get("pwdInputs", 0)) > 0
-        has_login_form = has_password or int(dom_stats.get("formCount", 0)) > 0
+        has_login_form = has_password or int(dom_stats.get("loginFormCount", 0)) > 0
 
         ext_form = False
         for act in dom_stats.get("formActions", []):

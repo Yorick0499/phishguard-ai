@@ -107,10 +107,21 @@ async def _handle_connect(
     try:
         client_writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
         await client_writer.drain()
-        await asyncio.gather(
-            _pipe(client_reader, up_writer, MAX_TUNNEL_BYTES, IDLE_TIMEOUT),
-            _pipe(up_reader, client_writer, MAX_TUNNEL_BYTES, IDLE_TIMEOUT),
-        )
+        c2u = asyncio.create_task(_pipe(client_reader, up_writer, MAX_TUNNEL_BYTES, IDLE_TIMEOUT))
+        u2c = asyncio.create_task(_pipe(up_reader, client_writer, MAX_TUNNEL_BYTES, IDLE_TIMEOUT))
+        try:
+            _, pending = await asyncio.wait({c2u, u2c}, return_when=asyncio.FIRST_COMPLETED)
+            if pending:
+                _, still_pending = await asyncio.wait(pending, timeout=min(1.0, IDLE_TIMEOUT))
+                for t in still_pending:
+                    t.cancel()
+                if still_pending:
+                    await asyncio.gather(*still_pending, return_exceptions=True)
+        finally:
+            for t in (c2u, u2c):
+                if not t.done():
+                    t.cancel()
+            await asyncio.gather(c2u, u2c, return_exceptions=True)
     finally:
         up_writer.close()
         with suppress(Exception):
@@ -149,29 +160,38 @@ async def _handle_http_forward(
 
     try:
         out_headers: list[bytes] = [f"{method} {origin_path} {http_version}\r\n".encode("latin-1")]
-        has_host = False
         for hline in raw_headers:
             low = hline.lower()
-            if low.startswith((b"proxy-connection:", b"proxy-authorization:", b"connection:")):
+            if low.startswith(
+                (b"proxy-connection:", b"proxy-authorization:", b"connection:", b"host:")
+            ):
                 continue
-            if low.startswith(b"host:"):
-                has_host = True
             out_headers.append(hline + b"\r\n")
-        if not has_host:
-            host_hdr = (
-                validated.hostname
-                if validated.port in (80, 443)
-                else f"{validated.hostname}:{validated.port}"
-            )
-            out_headers.append(f"Host: {host_hdr}\r\n".encode("ascii"))
+        host_hdr = (
+            validated.hostname
+            if validated.port in (80, 443)
+            else f"{validated.hostname}:{validated.port}"
+        )
+        out_headers.append(f"Host: {host_hdr}\r\n".encode("ascii"))
         out_headers.append(b"Connection: close\r\n\r\n")
         up_writer.write(b"".join(out_headers))
         await up_writer.drain()
 
-        await asyncio.gather(
-            _pipe(client_reader, up_writer, MAX_TUNNEL_BYTES, IDLE_TIMEOUT),
-            _pipe(up_reader, client_writer, MAX_TUNNEL_BYTES, IDLE_TIMEOUT),
-        )
+        c2u = asyncio.create_task(_pipe(client_reader, up_writer, MAX_TUNNEL_BYTES, IDLE_TIMEOUT))
+        u2c = asyncio.create_task(_pipe(up_reader, client_writer, MAX_TUNNEL_BYTES, IDLE_TIMEOUT))
+        try:
+            done, _ = await asyncio.wait({c2u, u2c}, return_when=asyncio.FIRST_COMPLETED)
+            if u2c in done:
+                if not c2u.done():
+                    c2u.cancel()
+                    await asyncio.gather(c2u, return_exceptions=True)
+            else:
+                await u2c
+        finally:
+            for t in (c2u, u2c):
+                if not t.done():
+                    t.cancel()
+            await asyncio.gather(c2u, u2c, return_exceptions=True)
     finally:
         up_writer.close()
         with suppress(Exception):

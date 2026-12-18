@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import time
 
+import pytest
+
 from phishguard_core import (
     NUMERIC_FEATURE_NAMES,
     canonicalize_url,
@@ -111,3 +113,87 @@ def test_feature_vector_ordering_and_latency() -> None:
         assert len(vec) == len(NUMERIC_FEATURE_NAMES)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0 / 100.0
     assert elapsed_ms < 5.0, f"Layer A extraction too slow: {elapsed_ms:.2f} ms/URL"
+
+
+@pytest.mark.asyncio
+async def test_get_cached_or_compute_no_double_invoke_and_no_error_caching(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from services.api.app import enrichment as enr
+
+    setex_calls: list[tuple[str, int, str]] = []
+
+    class FakeRedis:
+        async def get(self, _key: str) -> str | None:
+            return None
+
+        async def setex(self, key: str, ttl: int, val: str) -> None:
+            setex_calls.append((key, ttl, val))
+
+    monkeypatch.setattr(enr, "get_redis_client", lambda _url: FakeRedis())
+
+    # 1. coro_fn raising must propagate and NEVER be invoked twice
+    calls = 0
+
+    async def failing_coro() -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("upstream_boom")
+
+    with pytest.raises(RuntimeError, match="upstream_boom"):
+        await enr.get_cached_or_compute("redis://fake", "k:fail", 600, failing_coro)
+    assert calls == 1
+
+    # 2. Error payloads must NOT be cached
+    async def error_coro() -> dict[str, object]:
+        return {"error": "dns_timeout"}
+
+    res_err = await enr.get_cached_or_compute("redis://fake", "k:err", 600, error_coro)
+    assert res_err == {"error": "dns_timeout"}
+    assert setex_calls == []
+
+    # 3. Healthy payloads are cached for full TTL
+    async def ok_coro() -> dict[str, object]:
+        return {"ok": True}
+
+    res_ok = await enr.get_cached_or_compute("redis://fake", "k:ok", 600, ok_coro)
+    assert res_ok == {"ok": True}
+    assert len(setex_calls) == 1
+    assert setex_calls[0][1] == 600
+
+
+@pytest.mark.asyncio
+async def test_rate_limiter_local_fallback_prunes_and_caps() -> None:
+    from collections import deque
+
+    from services.api.app.security import SlidingWindowRateLimiter
+
+    class BrokenRedis:
+        async def eval(self, *_args: object, **_kwargs: object) -> object:
+            raise ConnectionError("redis down")
+
+    limiter = SlidingWindowRateLimiter()
+    limiter.MAX_LOCAL_KEYS = 5
+    limiter._redis_client = BrokenRedis()
+
+    stale_ts = time.time() - 120.0
+    limiter._local["stale-a"] = deque([stale_ts])
+    limiter._local["stale-b"] = deque([stale_ts])
+
+    for i in range(10):
+        await limiter.check(f"client-{i}", limit_per_minute=10)
+
+    assert len(limiter._local) <= limiter.MAX_LOCAL_KEYS
+    assert "stale-a" not in limiter._local
+    assert "stale-b" not in limiter._local
+
+
+def test_sandbox_title_mismatch_word_boundaries() -> None:
+    from services.sandbox.app.main import _check_title_mismatch
+
+    # Substring collision ("apple" inside "pineapple") must NOT false-positive
+    assert _check_title_mismatch("Pineapple recipes and smoothies", "recipes.example") is False
+    # Exact brand word on unofficial domain MUST trigger
+    assert _check_title_mismatch("Apple Account Sign In", "evil-phish.example") is True
+    # Official domain must NOT trigger
+    assert _check_title_mismatch("Apple Account Sign In", "apple.com") is False
