@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Multi-stage hardened Dockerfile for ARQ Enrichment & Durable Batch Worker
-FROM python:3.12-slim AS builder
+FROM python:3.15-slim AS builder
 
 WORKDIR /build
 RUN printf 'Acquire::Retries "8";\nAcquire::http::Timeout "60";\nAcquire::ForceIPv4 "true";\n' > /etc/apt/apt.conf.d/80-retries \
@@ -20,7 +20,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && /opt/venv/bin/pip install -q /build/packages/phishguard_core \
     && /opt/venv/bin/pip install -q -r /build/requirements.txt
 
-FROM python:3.12-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 RUN printf 'Acquire::Retries "8";\nAcquire::http::Timeout "60";\nAcquire::ForceIPv4 "true";\n' > /etc/apt/apt.conf.d/80-retries \
     && apt-get update && apt-get install -y --no-install-recommends libgomp1 \
