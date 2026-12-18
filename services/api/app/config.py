@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     rate_limit_batch_rpm: int = 10
     rate_limit_auth_rpm: int = 10
     rate_limit_feedback_rpm: int = 30
+    api_workers: int = 2
     cors_origins: str = "http://localhost:3000,http://localhost:8080"
     trusted_proxy_ips: str = "127.0.0.1,::1,172.16.0.0/12,10.0.0.0/8"
 

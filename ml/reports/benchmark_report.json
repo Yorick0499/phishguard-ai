@@ -266,16 +266,10 @@
         "ece": 0.03081
       }
     },
-    "tier2_deep_fusion_val": {
-      "roc_auc": 0.99918,
-      "pr_auc": 0.99916,
-      "f1": 0.9849,
-      "precision": 0.98472,
-      "recall": 0.98509,
-      "recall_at_fpr_0_5pct": 0.96449,
-      "recall_at_fpr_1_0pct": 0.9781,
-      "brier": 0.01088,
-      "ece": 0.00192
+    "tier2_status": {
+      "mode": "deterministic_evidence_adjustment",
+      "ml_fusion_trained": false,
+      "note": "Prior synthetic label-conditioned Tier 2 experiment (val ROC-AUC 0.99918) removed per F-01/F-05."
     }
   },
   "verified_prod_tier1_test": {

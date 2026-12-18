@@ -145,3 +145,34 @@ def test_split_temporal_rejects_tiny_dataset() -> None:
     )
     with pytest.raises(ValueError, match="at least 30"):
         split_temporal_domain_grouped(df)
+
+
+def test_split_temporal_deduplicates_urls_and_filters_lag() -> None:
+    t0 = datetime(2026, 11, 1, tzinfo=UTC)
+    rows = []
+    for i in range(60):
+        obs = t0 + timedelta(hours=i)
+        # Duplicate URL at a later time + high-lag row
+        lag_hours = 100 if i == 10 else 0
+        rows.append(
+            {
+                "canonical_url": f"https://u-{i}.example/",
+                "registered_domain": f"u-{i}.example",
+                "label": i % 2,
+                "label_observed_ts": obs.timestamp(),
+                "collected_ts": (obs + timedelta(hours=lag_hours)).timestamp(),
+                "observation_lag_seconds": float(lag_hours * 3600),
+            }
+        )
+    # Add exact duplicate canonical_url in OOT window
+    rows.append({**rows[0], "label_observed_ts": (t0 + timedelta(hours=200)).timestamp()})
+    tr, va, oo = split_temporal_domain_grouped(
+        pl.DataFrame(rows), max_observation_lag_seconds=3600.0
+    )
+    all_urls = (
+        tr["canonical_url"].to_list()
+        + va["canonical_url"].to_list()
+        + oo["canonical_url"].to_list()
+    )
+    assert len(all_urls) == len(set(all_urls))
+    assert "https://u-10.example/" not in all_urls

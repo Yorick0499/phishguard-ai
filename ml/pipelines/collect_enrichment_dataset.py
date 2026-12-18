@@ -55,8 +55,14 @@ def build_layer_c_row(
     sb_ext_form: bool,
     sb_title_mismatch: bool,
     sb_redirects: int,
+    label_observed_at: datetime | None = None,
+    tier1_model_version: str = "",
 ) -> dict[str, Any]:
-    """Build a strictly prediction-time Layer C feature row (NaN for missing/errored probes)."""
+    """Build a strictly prediction-time Layer C feature row (NaN for missing/errored probes).
+
+    Separates label_observed_at (when ground-truth label was recorded) from collected_at
+    (when live Layer C probes executed) so downstream pipelines can detect/filter post-event lag.
+    """
     log_tranco = (
         math.log10(tranco_rank)
         if (tranco_rank is not None and tranco_rank > 0 and not tranco_excluded)
@@ -64,14 +70,20 @@ def build_layer_c_row(
     )
     dns_ok = dns_error is None
     rdap_ok = rdap_error is None and domain_age_days is not None
+    obs_dt = label_observed_at if label_observed_at is not None else collected_at
+    lag_sec = max(0.0, (collected_at - obs_dt).total_seconds())
 
     return {
         "canonical_url": canonical_url,
         "registered_domain": registered_domain.lower(),
         "label": int(label),
         "source": source,
+        "label_observed_at": obs_dt.isoformat(),
+        "label_observed_ts": float(obs_dt.timestamp()),
         "collected_at": collected_at.isoformat(),
         "collected_ts": float(collected_at.timestamp()),
+        "observation_lag_seconds": round(lag_sec, 2),
+        "tier1_model_version": tier1_model_version,
         # Model input features (strictly independent of label, NaN when probe failed/skipped)
         "tier1_prob": float(tier1_prob),
         "domain_age_days": float(domain_age_days)
@@ -96,21 +108,27 @@ def build_layer_c_row(
 
 
 async def collect_batch(
-    records: list[tuple[str, int, str]],
+    records: list[tuple[str, int, str, datetime | None]],
     *,
     concurrency: int = 8,
     run_sandbox: bool = False,
 ) -> list[dict[str, Any]]:
-    """Collect real SSRF-guarded Layer C features with bounded concurrency and domain RDAP caching."""
+    """Collect real SSRF-guarded Layer C features using strictly verified Tier 1 models (never heuristic fallback)."""
     settings = get_settings()
-    engine = PhishGuardMLEngine(settings.model_artifacts_dir, fail_closed=False)
+    engine = PhishGuardMLEngine(settings.model_artifacts_dir, fail_closed=True)
+    if engine.mode != "production_verified":
+        raise RuntimeError(
+            f"Refusing to collect Tier 2 training data with non-verified Tier 1 engine ({engine.mode})"
+        )
     ti_store = LocalThreatIntelStore(settings.feeds_dir)
 
     sem = asyncio.Semaphore(max(1, concurrency))
     rdap_sem = asyncio.Semaphore(3)  # Polite RDAP rate limit
     rdap_cache: dict[str, tuple[str | None, int | None]] = {}
 
-    async def _one(raw_url: str, label: int, source: str) -> dict[str, Any] | None:
+    async def _one(
+        raw_url: str, label: int, source: str, obs_at: datetime | None
+    ) -> dict[str, Any] | None:
         async with sem:
             try:
                 c = canonicalize_url(raw_url)
@@ -188,9 +206,11 @@ async def collect_batch(
                 sb_ext_form=sb_ext,
                 sb_title_mismatch=sb_mis,
                 sb_redirects=sb_redir,
+                label_observed_at=obs_at,
+                tier1_model_version=engine.model_version,
             )
 
-    tasks = [_one(u, lbl, src) for u, lbl, src in records]
+    tasks = [_one(u, lbl, src, obs) for u, lbl, src, obs in records]
     results = await asyncio.gather(*tasks)
     return [r for r in results if r is not None]
 
@@ -218,7 +238,7 @@ def main() -> None:
     sub = pl.concat([pos, neg])
 
     records = [
-        (str(r["canonical_url"]), int(r["label"]), str(r.get("source", "unknown")))
+        (str(r["canonical_url"]), int(r["label"]), str(r.get("source", "unknown")), None)
         for r in sub.iter_rows(named=True)
     ]
     rows = asyncio.run(

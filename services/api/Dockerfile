@@ -31,8 +31,7 @@ COPY packages/phishguard_core/src/phishguard_core /app/phishguard_core
 COPY services/api /app/services/api
 COPY services/__init__.py /app/services/__init__.py
 COPY ml/reports /app/reports
-COPY ml/artifacts/prod /app/artifacts
-COPY ml/data/feeds /app/feeds
+RUN mkdir -p /app/artifacts /app/feeds && chown -R 10001:10001 /app/artifacts /app/feeds
 
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONPATH="/app" \

@@ -70,7 +70,19 @@ def test_no_pickle_or_unsafe_primitives_in_production_code() -> None:
 
 
 def test_no_synthetic_label_conditioned_tier2_in_training() -> None:
-    """Ensure audit F-01 label-conditioned synthetic Layer C generator stays permanently removed."""
+    """Ensure audit F-01 label-conditioned synthetic Layer C generator and stale 0.99918 stay removed."""
     train_src = Path("ml/pipelines/train_benchmark.py").read_text(encoding="utf-8")
     assert "_synthesize_layer_c" not in train_src
     assert "_train_tier2_fusion" not in train_src
+    for rep in ("ml/reports/benchmark_raw.json", "ml/reports/benchmark_report.json"):
+        p = Path(rep)
+        if p.is_file():
+            assert "tier2_deep_fusion_val" not in p.read_text(encoding="utf-8")
+
+
+def test_dockerfiles_buildable_from_clean_clone() -> None:
+    """Dockerfiles MUST NOT COPY gitignored ml/artifacts or ml/data directories."""
+    for df in ("services/api/Dockerfile", "services/worker_enrichment/Dockerfile"):
+        txt = Path(df).read_text(encoding="utf-8")
+        assert "COPY ml/artifacts" not in txt
+        assert "COPY ml/data" not in txt

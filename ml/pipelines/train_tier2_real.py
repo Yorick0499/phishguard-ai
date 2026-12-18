@@ -43,25 +43,49 @@ def split_temporal_domain_grouped(
     *,
     train_frac: float = 0.60,
     val_frac: float = 0.20,
+    max_observation_lag_seconds: float | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame]:
-    """Split chronologically by collected_ts and enforce STRICT zero registered_domain overlap."""
-    ordered = df.sort("collected_ts")
+    """Deduplicate by canonical_url, filter excessive post-event lag, and split chronologically with 0% domain overlap."""
+    work = df
+    if max_observation_lag_seconds is not None and "observation_lag_seconds" in work.columns:
+        work = work.filter(pl.col("observation_lag_seconds") <= max_observation_lag_seconds)
+
+    ts_col = "label_observed_ts" if "label_observed_ts" in work.columns else "collected_ts"
+    ordered = work.sort(ts_col)
+    if "canonical_url" in ordered.columns:
+        ordered = ordered.unique(subset=["canonical_url"], keep="first", maintain_order=True)
+
     n = len(ordered)
     if n < 30:
-        raise ValueError(f"Need at least 30 timestamped Layer C rows to split cleanly (got {n})")
+        raise ValueError(f"Need at least 30 deduplicated Layer C rows to split cleanly (got {n})")
 
     i_train = int(n * train_frac)
     i_val = int(n * (train_frac + val_frac))
 
-    train_df = ordered.slice(0, i_train)
-    train_doms = set(train_df["registered_domain"].to_list())
+    # Align split cutoffs to strict timestamp boundaries when distinct timestamps exist
+    ts_vals = ordered[ts_col].to_list()
+    train_cutoff = float(ts_vals[i_train - 1])
+    val_cutoff = float(ts_vals[i_val - 1])
 
-    val_raw = ordered.slice(i_train, i_val - i_train)
+    train_df = ordered.filter(pl.col(ts_col) <= train_cutoff)
+    if len(train_df) >= n:
+        # Fallback if all rows share an identical timestamp (single-batch fixture)
+        train_df = ordered.slice(0, i_train)
+        val_raw = ordered.slice(i_train, i_val - i_train)
+        oot_raw = ordered.slice(i_val, n - i_val)
+    else:
+        val_raw = ordered.filter((pl.col(ts_col) > train_cutoff) & (pl.col(ts_col) <= val_cutoff))
+        oot_raw = ordered.filter(pl.col(ts_col) > val_cutoff)
+        if len(val_raw) == 0 or len(oot_raw) == 0:
+            train_df = ordered.slice(0, i_train)
+            val_raw = ordered.slice(i_train, i_val - i_train)
+            oot_raw = ordered.slice(i_val, n - i_val)
+
+    train_doms = set(train_df["registered_domain"].to_list())
     val_df = val_raw.filter(~pl.col("registered_domain").is_in(list(train_doms)))
     val_doms = set(val_df["registered_domain"].to_list())
 
     seen_doms = train_doms | val_doms
-    oot_raw = ordered.slice(i_val, n - i_val)
     oot_df = oot_raw.filter(~pl.col("registered_domain").is_in(list(seen_doms)))
     oot_doms = set(oot_df["registered_domain"].to_list())
 
@@ -70,9 +94,9 @@ def split_temporal_domain_grouped(
     assert len(train_doms & oot_doms) == 0, "LEAKAGE: train & oot share domains"
     assert len(val_doms & oot_doms) == 0, "LEAKAGE: val & oot share domains"
     if len(train_df) > 0 and len(val_df) > 0:
-        assert float(train_df["collected_ts"].max()) <= float(val_df["collected_ts"].min())  # type: ignore[arg-type]
+        assert float(train_df[ts_col].max()) <= float(val_df[ts_col].min())  # type: ignore[arg-type]
     if len(val_df) > 0 and len(oot_df) > 0:
-        assert float(val_df["collected_ts"].max()) <= float(oot_df["collected_ts"].min())  # type: ignore[arg-type]
+        assert float(val_df[ts_col].max()) <= float(oot_df[ts_col].min())  # type: ignore[arg-type]
 
     return train_df, val_df, oot_df
 

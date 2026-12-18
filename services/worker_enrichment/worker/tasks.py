@@ -8,7 +8,7 @@ from typing import Any, ClassVar
 from urllib.parse import urlparse
 
 from arq.connections import RedisSettings
-from services.api.app.batch_runner import process_batch_job_by_id
+from services.api.app.batch_runner import process_batch_job_by_id, recover_orphaned_batch_jobs
 from services.api.app.config import get_settings
 from services.api.app.enrichment import (
     LocalThreatIntelStore,
@@ -35,6 +35,9 @@ async def startup(ctx: dict[str, Any]) -> None:
         fail_closed=settings.is_production and not settings.allow_heuristic_fallback,
     )
     ctx["ti_store"] = LocalThreatIntelStore(settings.feeds_dir)
+    ctx["recovery_task"] = asyncio.create_task(
+        recover_orphaned_batch_jobs(ctx["ml_engine"], ctx["ti_store"])
+    )
     logger.info("ARQ worker initialized (ml_mode=%s)", ctx["ml_engine"].mode)
 
 
