@@ -16,4 +16,4 @@ numpy>=1.26,<3.0
 lightgbm>=4.5
 xgboost>=2.1
 catboost>=1.2.7
-onnxruntime>=1.19
+onnxruntime>=1.32.0
