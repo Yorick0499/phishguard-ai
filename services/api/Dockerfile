@@ -11,11 +11,11 @@ ENV PIP_DEFAULT_TIMEOUT=120 \
     PIP_RETRIES=10 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-COPY services/api/requirements.txt .wheelhouse* /build/wheels/
+COPY services/api/requirements.txt /build/requirements.txt
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m venv /opt/venv \
-    && (/opt/venv/bin/pip install -q --no-index --find-links=/build/wheels -r /build/wheels/requirements.txt tldextract idna \
-        || /opt/venv/bin/pip install -q --find-links=/build/wheels -r /build/wheels/requirements.txt tldextract idna)
+    && /opt/venv/bin/pip install -q --upgrade pip \
+    && /opt/venv/bin/pip install -q -r /build/requirements.txt tldextract idna
 
 FROM python:3.15-slim AS runtime
 
