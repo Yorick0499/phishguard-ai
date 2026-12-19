@@ -46,7 +46,7 @@ train-tier2:
 	@PYTHONPATH=. $(PY) ml/pipelines/train_tier2_real.py
 
 up:
-	@for svc in worker api sandbox-egress-proxy sandbox web; do docker compose --env-file .env -f infra/docker-compose.yml build $$svc; done
+	@for svc in api sandbox-egress-proxy sandbox web; do docker compose --env-file .env -f infra/docker-compose.yml build $$svc || exit 1; done
 	@docker compose --env-file .env -f infra/docker-compose.yml up -d
 
 down:

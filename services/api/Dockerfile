@@ -15,7 +15,12 @@ COPY services/api/requirements.txt /build/requirements.txt
 RUN --mount=type=cache,target=/root/.cache/pip \
     python -m venv /opt/venv \
     && /opt/venv/bin/pip install -q --upgrade pip \
-    && /opt/venv/bin/pip install -q -r /build/requirements.txt tldextract idna
+    && /opt/venv/bin/pip install -q -r /build/requirements.txt tldextract idna \
+    && rm -rf /opt/venv/lib/python3.12/site-packages/nvidia \
+              /opt/venv/lib/python3.12/site-packages/plotly \
+              /opt/venv/lib/python3.12/site-packages/matplotlib \
+              /opt/venv/lib/python3.12/site-packages/mpl_toolkits \
+    && find /opt/venv -type d -name "__pycache__" -exec rm -rf {} +
 
 FROM python:3.12-slim AS runtime
 
@@ -29,6 +34,7 @@ WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 COPY packages/phishguard_core/src/phishguard_core /app/phishguard_core
 COPY services/api /app/services/api
+COPY services/worker_enrichment /app/services/worker_enrichment
 COPY services/__init__.py /app/services/__init__.py
 COPY ml/reports /app/reports
 RUN mkdir -p /app/artifacts /app/feeds && chown -R 10001:10001 /app/artifacts /app/feeds

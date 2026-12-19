@@ -117,6 +117,7 @@ services:
       - sandbox_proxy_net
 
   api:
+    image: phishguard-api:latest
     build:
       context: ..
       dockerfile: services/api/Dockerfile
@@ -160,11 +161,12 @@ services:
       - enrichment_egress_net
 
   worker:
-    build:
-      context: ..
-      dockerfile: services/worker_enrichment/Dockerfile
+    image: phishguard-api:latest
+    command: ["arq", "services.worker_enrichment.worker.tasks.WorkerSettings"]
     restart: unless-stopped
     depends_on:
+      api:
+        condition: service_started
       postgres:
         condition: service_healthy
       redis:
