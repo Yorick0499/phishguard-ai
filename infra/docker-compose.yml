@@ -163,6 +163,8 @@ services:
   worker:
     image: phishguard-api:latest
     command: ["arq", "services.worker_enrichment.worker.tasks.WorkerSettings"]
+    healthcheck:
+      disable: true
     restart: unless-stopped
     depends_on:
       api:
