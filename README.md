@@ -196,7 +196,7 @@ Every security control is enforced in code and continuously verified by GitHub A
 cp .env.example .env
 # Edit .env to set strong secrets for POSTGRES_PASSWORD, REDIS_PASSWORD,
 # JWT_SECRET_KEY, API_KEY_PEPPER, and SANDBOX_INTERNAL_TOKEN
-docker compose -f infra/docker-compose.yml up -d --build
+docker compose --env-file .env -f infra/docker-compose.yml up -d --build
 # Open http://localhost:8080
 ```
 
