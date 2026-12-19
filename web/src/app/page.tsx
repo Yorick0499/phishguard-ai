@@ -80,7 +80,7 @@ function AppShell() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6">
-        {tab === "scanner" && <LiveScanner />}
+        {tab === "scanner" && <LiveScanner onRequireAuth={() => setTab("apikeys")} />}
         {tab === "batch" && <BatchScanner onRequireAuth={() => setTab("apikeys")} />}
         {tab === "history" && <HistoryPanel onRequireAuth={() => setTab("apikeys")} />}
         {tab === "apikeys" && <ApiKeysPanel />}

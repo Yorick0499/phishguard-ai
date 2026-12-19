@@ -46,7 +46,7 @@ const VERDICT_BADGE: Record<ScanVerdict, { cls: string; label: string }> = {
   PHISHING: { cls: "border-rose-500/60 bg-rose-950/60 text-rose-300", label: "PHISHING" },
 };
 
-export function LiveScanner() {
+export function LiveScanner({ onRequireAuth }: { onRequireAuth?: () => void }) {
   const { authHeaders, isAuthenticated } = useAuth();
   const [urlInput, setUrlInput] = useState("");
   const [profile, setProfile] = useState<SensitivityProfile>("balanced");
@@ -478,6 +478,22 @@ export function LiveScanner() {
               {sandbox.executed ? `HTTP ${sandbox.http_status ?? "—"} • ${sandbox.redirect_count} redirects` : sandbox.error}
             </span>
           </div>
+          {!sandbox.executed && sandbox.error === "sandbox_auth_required" && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-500/30 bg-cyan-950/30 px-3 py-2.5 text-xs text-cyan-200">
+              <span>
+                Sign in or provide an API key to run the isolated Playwright sandbox and view the live page screenshot.
+              </span>
+              {onRequireAuth && (
+                <button
+                  type="button"
+                  onClick={onRequireAuth}
+                  className="rounded-md bg-cyan-500 px-3 py-1 font-semibold text-slate-950 hover:bg-cyan-400"
+                >
+                  Sign In / API Key
+                </button>
+              )}
+            </div>
+          )}
           {sandbox.executed && (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <div className="space-y-2 text-xs text-slate-300">
