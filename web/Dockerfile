@@ -1,5 +1,5 @@
 # Multi-stage hardened Dockerfile for Next.js frontend (non-root, standalone)
-FROM node:24-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm config set fetch-retries 5 \
@@ -7,14 +7,14 @@ RUN npm config set fetch-retries 5 \
     && npm config set fetch-timeout 120000 \
     && (npm ci --silent || npm install --silent)
 
-FROM node:24-alpine AS builder
+FROM node:26-alpine AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
-FROM node:24-alpine AS runtime
+FROM node:26-alpine AS runtime
 WORKDIR /app
 RUN addgroup -g 10001 -S nextjs && adduser -S -u 10001 -G nextjs nextjs
 
