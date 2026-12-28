@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Multi-stage hardened Dockerfile for PhishGuard API (non-root, slim, zero-pickle)
-FROM python:3.12-slim AS builder
+FROM python:3.15-slim AS builder
 
 WORKDIR /build
 RUN printf 'Acquire::Retries "8";\nAcquire::http::Timeout "60";\nAcquire::ForceIPv4 "true";\n' > /etc/apt/apt.conf.d/80-retries \
@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
               /opt/venv/lib/python3.12/site-packages/mpl_toolkits \
     && find /opt/venv -type d -name "__pycache__" -exec rm -rf {} +
 
-FROM python:3.12-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 RUN printf 'Acquire::Retries "8";\nAcquire::http::Timeout "60";\nAcquire::ForceIPv4 "true";\n' > /etc/apt/apt.conf.d/80-retries \
     && apt-get update && apt-get install -y --no-install-recommends libgomp1 curl \
