@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Minimal hardened isolated Playwright Chromium Sandbox (headless-shell, Debian Bookworm slim)
-FROM python:3.12-slim-bookworm AS runtime
+FROM python:3.15-slim-bookworm AS runtime
 
 ENV PIP_DEFAULT_TIMEOUT=120 \
     PIP_RETRIES=10 \
